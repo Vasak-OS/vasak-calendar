@@ -18,14 +18,23 @@
  * sigue abriendo el evento. Los de todo el día no se arrastran todavía.
  */
 import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
-import { Panel } from '@vasakgroup/vue-libvasak';
+import { Panel, ThemeIcon } from '@vasakgroup/vue-libvasak';
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import DayColumnHeader from '@/components/calendar/DayColumnHeader.vue';
 import EventLabel from '@/components/calendar/EventLabel.vue';
+import SyncBadge from '@/components/calendar/SyncBadge.vue';
+import type { Task } from '@/composables/use-tasks';
 import { eventSpanOn } from '@/tools/agenda';
 import { markColor } from '@/tools/event-categories';
 import { interpolar } from '@/tools/interpolar';
 import type { CalendarEvent } from '@/tools/mes';
+import {
+	datedTasksOf,
+	draggedTaskMinute,
+	isTaskSlotDraggable,
+	taskDueMinutes,
+	taskSlotPicker,
+} from '@/tools/task-grid';
 import {
 	allDayOf,
 	type DragMode,
@@ -41,11 +50,18 @@ import {
 import type { DayRangeProps } from '@/tools/views';
 import { civilDe, claveCivil } from '@/tools/zona';
 
-const props = defineProps<DayRangeProps>();
+const props = defineProps<
+	DayRangeProps & {
+		/** Las tareas que vencen en el rango, para dibujarlas como marcador de vencimiento. */
+		tasks?: Task[];
+	}
+>();
 const emit = defineEmits<{
 	open: [event: CalendarEvent];
 	/** Un evento movido o estirado: valores de comienzo y fin como los del formulario. */
 	change: [value: { event: CalendarEvent; start: string; end: string | null }];
+	/** Una tarea a la que se le reservó o movió el rato: el nuevo vencimiento como el del formulario. */
+	taskChange: [value: { task: Task; picker: string }];
 }>();
 
 const { t, locale } = useI18n();
@@ -88,13 +104,33 @@ const columns = computed(() => ({
 	gridTemplateColumns: `repeat(${Math.max(props.days.length, 1)}, minmax(0, 1fr))`,
 }));
 
-/** Cada día con sus bloques ubicados y su franja de todo el día. */
+/** Un marcador de vencimiento de una tarea en la columna de un día. */
+interface TaskMarker {
+	task: Task;
+	/** El minuto del día en que vence (0 a 1440). */
+	minute: number;
+}
+
+/** Cada día con sus bloques ubicados, su franja de todo el día y sus tareas. */
 const columnsData = computed(() =>
 	props.days.map((day) => {
 		const events = props.eventsOf(day.clave);
+		const tasks = props.tasks ? datedTasksOf(props.tasks, day.clave, props.zone) : [];
+		const markers: TaskMarker[] = [];
+		const allDayTasks: Task[] = [];
+		for (const task of tasks) {
+			const minute = taskDueMinutes(task, props.zone);
+			if (minute === null) {
+				allDayTasks.push(task);
+			} else {
+				markers.push({ task, minute });
+			}
+		}
 		return {
 			day,
 			allDay: allDayOf(events, day.clave, props.zone),
+			allDayTasks,
+			markers,
 			placed: placeEvents(events, day.clave, props.zone, MIN_BLOCK_PX / PX_PER_MINUTE),
 		};
 	})
@@ -223,6 +259,89 @@ function onBlockClick(event: CalendarEvent) {
 const ghostOn = (dayKey: string) =>
 	drag.value?.moved && drag.value.target.dayKey === dayKey ? drag.value : null;
 
+// ── Las tareas: su marcador de vencimiento y reservarle o moverle el rato ────
+
+function taskTitleOf(task: Task): string {
+	return task.title.trim() || t('tareas.sinTitulo');
+}
+
+/** La hora del vencimiento, o «todo el día» si la tarea no la tiene. */
+function taskTimeOf(task: Task): string {
+	return task.all_day
+		? t('calendario.todoElDia')
+		: timeFormat.value.format(new Date(task.due as string));
+}
+
+/** Lo que lee un lector de pantalla en una tarea: que lo es, cuándo vence y su título. */
+function taskDescriptionOf(task: Task): string {
+	return interpolar(t('calendario.tareaVence'), taskTimeOf(task), taskTitleOf(task));
+}
+
+/** El alto del marcador: un punto, no un bloque; con un piso tocable. */
+const markerStyle = (minute: number) => ({
+	top: `${minute * PX_PER_MINUTE}px`,
+	minHeight: `${MIN_BLOCK_PX}px`,
+});
+
+/** El arrastre de un marcador de tarea: a qué minuto y a qué columna va. */
+interface TaskDrag {
+	m: TaskMarker;
+	dayKey: string;
+	x: number;
+	y: number;
+	moved: boolean;
+	target: { dayKey: string; minute: number };
+}
+const taskDrag = shallowRef<TaskDrag | null>(null);
+
+const taskDraggable = (task: Task) => isTaskSlotDraggable(task, props.zone);
+
+function startTaskDrag(e: PointerEvent, m: TaskMarker, dayKey: string) {
+	if (e.button !== 0 || !taskDraggable(m.task)) return;
+	(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+	taskDrag.value = {
+		m,
+		dayKey,
+		x: e.clientX,
+		y: e.clientY,
+		moved: false,
+		target: { dayKey, minute: m.minute },
+	};
+}
+
+function moveTaskDrag(e: PointerEvent) {
+	const d = taskDrag.value;
+	if (!d) return;
+	const dy = e.clientY - d.y;
+	const moved = d.moved || Math.hypot(e.clientX - d.x, dy) >= DRAG_THRESHOLD_PX;
+	if (!moved) return;
+	taskDrag.value = {
+		...d,
+		moved,
+		target: {
+			dayKey: dayUnder(e.clientX, d.dayKey),
+			minute: draggedTaskMinute(d.m.minute, dy / PX_PER_MINUTE),
+		},
+	};
+}
+
+function endTaskDrag(commit: boolean) {
+	const d = taskDrag.value;
+	taskDrag.value = null;
+	if (!d?.moved) return;
+	suppressClick = true;
+	setTimeout(() => {
+		suppressClick = false;
+	}, 0);
+	const { dayKey, minute } = d.target;
+	if (!commit || (dayKey === d.dayKey && minute === d.m.minute)) return;
+	emit('taskChange', { task: d.m.task, picker: taskSlotPicker(dayKey, minute) });
+}
+
+/** La vista previa del marcador: el minuto nuevo, sólo en la columna donde cae. */
+const taskGhostOn = (dayKey: string) =>
+	taskDrag.value?.moved && taskDrag.value.target.dayKey === dayKey ? taskDrag.value : null;
+
 // «Ahora», en la zona de la agenda. Se refresca cada minuto.
 const now = ref(new Date());
 const todayKey = computed(() => claveCivil(civilDe(now.value, props.zone)));
@@ -276,7 +395,7 @@ const gutter = { scrollbarGutter: 'stable' };
           <div class="w-12 shrink-0"></div>
           <div class="grid min-w-0 flex-1" :style="columns">
             <div
-              v-for="{ day, allDay } in columnsData"
+              v-for="{ day, allDay, allDayTasks } in columnsData"
               :key="day.clave"
               role="group"
               class="flex min-w-0 flex-col gap-1 border-ui-line-weak border-l p-1"
@@ -304,6 +423,22 @@ const gutter = { scrollbarGutter: 'stable' };
                   aria-hidden="true"></span>
                 <EventLabel :event="event" :zone="zone" />
               </button>
+              <!-- Las tareas que vencen ese día sin hora: con borde punteado y el
+                   icono de «hecho», para que se lean como tarea y no como un
+                   evento de todo el día. -->
+              <div
+                v-for="task in allDayTasks"
+                :key="`task-${task.task_id}`"
+                class="flex min-h-8 min-w-0 items-center gap-1 rounded-corner-xs border border-ui-line-weak border-dashed px-1 text-tx-muted text-xs"
+                :title="taskDescriptionOf(task)"
+                :aria-label="taskDescriptionOf(task)"
+                data-testid="all-day-task">
+                <ThemeIcon name="object-select" type="symbol" :size="12" alt="" />
+                <span class="truncate" :class="{ 'line-through': task.done }" aria-hidden="true">
+                  {{ taskTitleOf(task) }}
+                </span>
+                <SyncBadge :event="task" compact />
+              </div>
             </div>
           </div>
         </div>
@@ -331,7 +466,7 @@ const gutter = { scrollbarGutter: 'stable' };
             </div>
             <div ref="columnsEl" class="grid h-full" :style="columns">
               <div
-                v-for="{ day, placed } in columnsData"
+                v-for="{ day, placed, markers } in columnsData"
                 :key="day.clave"
                 role="group"
                 class="relative min-w-0 border-ui-line-weak border-l"
@@ -385,6 +520,43 @@ const gutter = { scrollbarGutter: 'stable' };
                   data-testid="drag-ghost">
                   {{ axisLabel(ghostOn(day.clave)!.target.range.startMin) }}
                   – {{ axisLabel(ghostOn(day.clave)!.target.range.endMin % MINUTES_PER_DAY) }}
+                </div>
+                <!-- El marcador de vencimiento de una tarea con hora: un punto en
+                     el tiempo, con borde punteado y el icono de «hecho», no un
+                     bloque lleno como un evento. Con ETag se arrastra para
+                     reservarle o moverle el rato (también a otro día); al soltar
+                     se emite `taskChange` con el vencimiento nuevo. -->
+                <div
+                  v-for="m in markers"
+                  :key="`task-${m.task.task_id}`"
+                  class="absolute inset-x-0 flex min-w-0 items-center gap-1 overflow-hidden rounded-corner-xs border border-ui-line border-dashed bg-ui-surface px-1 text-tx-muted text-xs"
+                  :class="[
+                    taskDraggable(m.task) ? 'cursor-move touch-none' : 'cursor-not-allowed',
+                    taskDrag?.moved && taskDrag.m === m ? 'opacity-40' : '',
+                  ]"
+                  :style="markerStyle(m.minute)"
+                  :title="taskDescriptionOf(m.task)"
+                  :aria-label="taskDescriptionOf(m.task)"
+                  data-testid="task-marker"
+                  @pointerdown="startTaskDrag($event, m, day.clave)"
+                  @pointermove="moveTaskDrag"
+                  @pointerup="endTaskDrag(true)"
+                  @pointercancel="endTaskDrag(false)">
+                  <ThemeIcon name="object-select" type="symbol" :size="12" alt="" />
+                  <span class="shrink-0 tabular-nums" aria-hidden="true">{{ taskTimeOf(m.task) }}</span>
+                  <span class="truncate" :class="{ 'line-through': m.task.done }" aria-hidden="true">
+                    {{ taskTitleOf(m.task) }}
+                  </span>
+                  <SyncBadge :event="m.task" compact />
+                </div>
+                <!-- La vista previa del marcador al arrastrarlo, al minuto donde cae. -->
+                <div
+                  v-if="taskGhostOn(day.clave)"
+                  class="pointer-events-none absolute inset-x-0 z-10 flex items-center rounded-corner-xs border border-primary border-dashed bg-primary/30 px-1 text-xs tabular-nums"
+                  :style="{ top: `${taskGhostOn(day.clave)!.target.minute * PX_PER_MINUTE}px`, minHeight: `${MIN_BLOCK_PX}px` }"
+                  aria-hidden="true"
+                  data-testid="task-drag-ghost">
+                  {{ axisLabel(taskGhostOn(day.clave)!.target.minute % MINUTES_PER_DAY) }}
                 </div>
                 <!-- La línea de «ahora», sólo en la columna de hoy. -->
                 <div

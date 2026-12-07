@@ -1,15 +1,22 @@
 <script lang="ts" setup>
 import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
-import { Panel } from '@vasakgroup/vue-libvasak';
+import { Panel, ThemeIcon } from '@vasakgroup/vue-libvasak';
 import { computed } from 'vue';
 import EventMarks from '@/components/calendar/EventMarks.vue';
 import SyncBadge from '@/components/calendar/SyncBadge.vue';
+import type { Task } from '@/composables/use-tasks';
 import { markColor } from '@/tools/event-categories';
 import { claveSegunCantidad, interpolar } from '@/tools/interpolar';
 import type { CalendarEvent, Dia } from '@/tools/mes';
+import { datedTasksOf } from '@/tools/task-grid';
 import type { DayRangeProps } from '@/tools/views';
 
-const props = defineProps<DayRangeProps>();
+const props = defineProps<
+	DayRangeProps & {
+		/** Las tareas que vencen ese día, para dibujarlas como marcador de tarea. */
+		tasks?: Task[];
+	}
+>();
 
 const { t, locale } = useI18n();
 
@@ -116,6 +123,29 @@ function foreignZoneOf(event: CalendarEvent): string {
 
 function overflowSummary(count: number): string {
 	return interpolar(t(claveSegunCantidad('calendario.masEventos', count)), count);
+}
+
+// ── Las tareas que vencen ese día ──────────────────────────────────────────
+
+/** Las tareas con vencimiento en ese día, dibujadas como marcador de tarea. */
+function tasksOf(day: Dia): Task[] {
+	return props.tasks ? datedTasksOf(props.tasks, day.clave, props.zone) : [];
+}
+
+function taskTitleOf(task: Task): string {
+	return task.title.trim() || t('tareas.sinTitulo');
+}
+
+/** La hora del vencimiento, o «todo el día» si la tarea no la tiene. */
+function taskTimeOf(task: Task): string {
+	return task.all_day
+		? t('calendario.todoElDia')
+		: timeFormat.value.format(new Date(task.due as string));
+}
+
+/** Lo que lee un lector de pantalla: que es una tarea, a qué hora vence y su título. */
+function taskDescriptionOf(task: Task): string {
+	return interpolar(t('calendario.tareaVence'), taskTimeOf(task), taskTitleOf(task));
 }
 </script>
 
@@ -237,6 +267,27 @@ function overflowSummary(count: number): string {
               </li>
               <li v-if="overflowOf(day) > 0" class="break-words px-1 text-tx-muted text-xs">
                 {{ overflowSummary(overflowOf(day)) }}
+              </li>
+              <!-- Las tareas que vencen ese día: con borde punteado, el icono de
+                   «hecho» y el texto apagado, para que se lean como tarea y no
+                   como un evento (un evento es un bloque lleno; una tarea, un
+                   vencimiento). Sin marca de color del costado: la tarea no es
+                   del calendario de un evento. -->
+              <li
+                v-for="task in tasksOf(day)"
+                :key="`task-${task.task_id}`"
+                class="flex min-w-0 items-center gap-1 truncate rounded-corner-xs border border-ui-line-weak border-dashed px-1 py-0.5 text-tx-muted text-xs"
+                :title="taskDescriptionOf(task)"
+                data-testid="task-chip">
+                <ThemeIcon name="object-select" type="symbol" :size="12" alt="" />
+                <span class="sr-only">{{ taskDescriptionOf(task) }}</span>
+                <span class="shrink-0 tabular-nums" aria-hidden="true">
+                  {{ task.all_day ? '' : taskTimeOf(task) }}
+                </span>
+                <span class="truncate" :class="{ 'line-through': task.done }" aria-hidden="true">
+                  {{ taskTitleOf(task) }}
+                </span>
+                <SyncBadge :event="task" compact />
               </li>
             </ul>
           </div>

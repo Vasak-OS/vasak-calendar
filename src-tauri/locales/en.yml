@@ -12,6 +12,7 @@ calendario:
   cargando: Looking for events…
   actualizar: Refresh
   eventosDelDia: "{0}: {1}"
+  tareaVence: "Task “{1}” ({0})"
   todoElDia: All day
   sinTitulo: (untitled)
   recurring: Repeats
