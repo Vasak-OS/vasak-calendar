@@ -7,7 +7,44 @@
  * la zona de la agenda, salvo el de todo-el-día, que se lee en UTC (el almacén lo
  * guarda como la medianoche UTC de ese día, y leerlo en otra zona lo correría,
  * igual que en `ical-date.ts`).
+ *
+ * El título, la hora y el texto accesible de una tarea en la grilla viven acá y
+ * no en cada componente: la grilla del mes y la horaria los dibujan igual, y
+ * duplicarlos deja que uno diverja del otro (y dispara la duplicación de Sonar).
+ * Reciben la función de traducción y el formateador de hora del componente para
+ * no arrastrar Vue ni i18n a este módulo.
  */
+
+import type { Task } from '@/composables/use-tasks';
+import { interpolar } from '@/tools/interpolar';
+
+/** La función de traducción del componente (`useI18n().t`). */
+type Translate = (key: string) => string;
+
+/** El título visible de una tarea, o un marcador si viene vacío. */
+export function taskTitle(task: Task, t: Translate): string {
+	return task.title.trim() || t('tareas.sinTitulo');
+}
+
+/** La hora del vencimiento para mostrar, o «todo el día» si no la tiene. */
+export function taskTime(task: Task, t: Translate, timeFormat: Intl.DateTimeFormat): string {
+	return task.all_day ? t('calendario.todoElDia') : timeFormat.format(new Date(task.due as string));
+}
+
+/**
+ * Lo que lee un lector de pantalla en una tarea: que lo es, cuándo vence, su
+ * título y, si está completada, que lo está. El tachado del título es visual y
+ * va `aria-hidden`, así que el estado «completada» tiene que ir en este texto o
+ * no llega.
+ */
+export function taskAccessibleDescription(
+	task: Task,
+	t: Translate,
+	timeFormat: Intl.DateTimeFormat
+): string {
+	const clave = task.done ? 'calendario.tareaVenceHecha' : 'calendario.tareaVence';
+	return interpolar(t(clave), taskTime(task, t, timeFormat), taskTitle(task, t));
+}
 
 /**
  * El vencimiento en una forma corta para la lista, en el idioma y la zona de la

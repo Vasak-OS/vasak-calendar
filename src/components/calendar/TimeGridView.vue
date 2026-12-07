@@ -28,6 +28,7 @@ import { eventSpanOn } from '@/tools/agenda';
 import { markColor } from '@/tools/event-categories';
 import { interpolar } from '@/tools/interpolar';
 import type { CalendarEvent } from '@/tools/mes';
+import { taskAccessibleDescription, taskTime, taskTitle } from '@/tools/task-display';
 import {
 	datedTasksOf,
 	draggedTaskMinute,
@@ -264,26 +265,11 @@ const ghostOn = (dayKey: string) =>
 
 // ── Las tareas: su marcador de vencimiento y reservarle o moverle el rato ────
 
-function taskTitleOf(task: Task): string {
-	return task.title.trim() || t('tareas.sinTitulo');
-}
-
-/** La hora del vencimiento, o «todo el día» si la tarea no la tiene. */
-function taskTimeOf(task: Task): string {
-	return task.all_day
-		? t('calendario.todoElDia')
-		: timeFormat.value.format(new Date(task.due as string));
-}
-
-/**
- * Lo que lee un lector de pantalla en una tarea: que lo es, cuándo vence, su
- * título y, si está completada, que lo está (el tachado es visual y va
- * `aria-hidden`, así que el estado no llega solo).
- */
-function taskDescriptionOf(task: Task): string {
-	const clave = task.done ? 'calendario.tareaVenceHecha' : 'calendario.tareaVence';
-	return interpolar(t(clave), taskTimeOf(task), taskTitleOf(task));
-}
+// El título, la hora y el texto accesible son los mismos que en la grilla del
+// mes: viven en `task-display.ts` para no duplicarlos.
+const taskTitleOf = (task: Task) => taskTitle(task, t);
+const taskTimeOf = (task: Task) => taskTime(task, t, timeFormat.value);
+const taskDescriptionOf = (task: Task) => taskAccessibleDescription(task, t, timeFormat.value);
 
 /**
  * Dónde va el marcador: un punto a su minuto, no un bloque; con un piso tocable,
