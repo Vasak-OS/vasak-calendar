@@ -13,6 +13,7 @@ calendario:
   actualizar: Refresh
   eventosDelDia: "{0}: {1}"
   tareaVence: "Task “{1}” ({0})"
+  tareaVenceHecha: "Task “{1}” ({0}), completed"
   todoElDia: All day
   sinTitulo: (untitled)
   recurring: Repeats

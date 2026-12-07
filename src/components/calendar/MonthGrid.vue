@@ -153,9 +153,14 @@ function taskTimeOf(task: Task): string {
 		: timeFormat.value.format(new Date(task.due as string));
 }
 
-/** Lo que lee un lector de pantalla: que es una tarea, a qué hora vence y su título. */
+/**
+ * Lo que lee un lector de pantalla: que es una tarea, a qué hora vence, su
+ * título y, si está completada, que lo está (el tachado es visual y va
+ * `aria-hidden`, así que el estado no llega solo).
+ */
 function taskDescriptionOf(task: Task): string {
-	return interpolar(t('calendario.tareaVence'), taskTimeOf(task), taskTitleOf(task));
+	const clave = task.done ? 'calendario.tareaVenceHecha' : 'calendario.tareaVence';
+	return interpolar(t(clave), taskTimeOf(task), taskTitleOf(task));
 }
 </script>
 
