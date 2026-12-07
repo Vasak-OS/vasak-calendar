@@ -11,6 +11,8 @@ import {
 	datedTasksOf,
 	draggedTaskMinute,
 	isTaskSlotDraggable,
+	LAST_TASK_SLOT,
+	laneTaskMarkers,
 	taskDueDayKey,
 	taskDueMinutes,
 	taskSlotPicker,
@@ -125,9 +127,38 @@ describe('el picker y el arrastre del marcador', () => {
 		expect(draggedTaskMinute(600, -40)).toBe(555);
 	});
 
-	test('mover no se sale del día', () => {
+	test('mover no pasa del último slot del día (23:45), para que el DUE no se vaya de día', () => {
 		expect(draggedTaskMinute(30, -120)).toBe(0);
-		expect(draggedTaskMinute(1400, 600)).toBe(1440);
+		expect(draggedTaskMinute(1400, 600)).toBe(LAST_TASK_SLOT); // 23:45, no 24:00
+		expect(LAST_TASK_SLOT).toBe(23 * 60 + 45);
+	});
+
+	test('arrastrar hasta el fondo y pasarlo al picker queda en el mismo día', () => {
+		const minute = draggedTaskMinute(1400, 600);
+		expect(taskSlotPicker('2026-09-20', minute)).toBe('2026-09-20T23:45');
+	});
+});
+
+describe('repartir marcadores que caen a la misma hora', () => {
+	test('dos a la misma hora van a sub-columnas distintas de ancho 1/2', () => {
+		const laned = laneTaskMarkers([{ minute: 600 }, { minute: 600 }], 30);
+		expect(laned.map((l) => [l.lane, l.lanes])).toEqual([
+			[0, 2],
+			[1, 2],
+		]);
+	});
+
+	test('separados por más del hueco mínimo van cada uno a su propia columna', () => {
+		const laned = laneTaskMarkers([{ minute: 600 }, { minute: 700 }], 30);
+		expect(laned.every((l) => l.lane === 0 && l.lanes === 1)).toBe(true);
+	});
+
+	test('ordena por minuto y conserva el orden de entrada dentro de un grupo', () => {
+		const a = { minute: 600, id: 'a' };
+		const b = { minute: 600, id: 'b' };
+		const c = { minute: 540, id: 'c' };
+		const laned = laneTaskMarkers([a, b, c], 30);
+		expect(laned.map((l) => l.item.id)).toEqual(['c', 'a', 'b']);
 	});
 });
 

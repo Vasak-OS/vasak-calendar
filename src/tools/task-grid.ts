@@ -25,7 +25,7 @@
 import type { Task } from '@/composables/use-tasks';
 import { splitGlobalId } from '@/tools/event-form';
 import { type IcalDate, pickerToIcal } from '@/tools/ical-date';
-import { dragRange, minutesOfDay } from '@/tools/time-grid';
+import { dragRange, MINUTES_PER_DAY, minutesOfDay, SNAP_MINUTES } from '@/tools/time-grid';
 import { civilDe, claveCivil } from '@/tools/zona';
 
 /** El instante del vencimiento de una tarea, o `null` si no tiene o no se entiende. */
@@ -99,13 +99,66 @@ export function taskSlotPicker(dayKey: string, minute: number): string {
 	return new Date(Date.parse(`${dayKey}T00:00:00Z`) + minute * 60_000).toISOString().slice(0, 16);
 }
 
+/** El último minuto del día en que puede caer un vencimiento: 23:45. */
+export const LAST_TASK_SLOT = MINUTES_PER_DAY - SNAP_MINUTES;
+
 /**
  * El minuto resultante de mover un marcador `deltaMin` minutos desde `minute`:
  * el marcador es un punto (un tramo de largo cero), así que mover corre su
- * comienzo con el mismo encaje y los mismos topes que un evento.
+ * comienzo con el mismo encaje y los mismos topes que un evento, pero sin pasar
+ * del **último slot del día** (23:45). Sin ese tope, un arrastre hasta el fondo
+ * daría las 24:00 —`taskSlotPicker` lo escribiría como la medianoche del día
+ * **siguiente**—, y el vencimiento se iría de día sin que la vista previa lo
+ * mostrara.
  */
 export function draggedTaskMinute(minute: number, deltaMin: number): number {
-	return dragRange('move', { startMin: minute, endMin: minute }, deltaMin).startMin;
+	return Math.min(
+		dragRange('move', { startMin: minute, endMin: minute }, deltaMin).startMin,
+		LAST_TASK_SLOT
+	);
+}
+
+/** Un marcador ubicado en una sub-columna, para repartir los que caen a la misma hora. */
+export interface LanedMarker<T> {
+	item: T;
+	/** La sub-columna, desde 0. */
+	lane: number;
+	/** En cuántas sub-columnas se reparte su grupo: el ancho es `1 / lanes`. */
+	lanes: number;
+}
+
+/**
+ * Reparte en sub-columnas lado a lado los marcadores de tarea que caen a la
+ * misma hora (a menos de `minGapMin` minutos), como `placeEvents` con los
+ * eventos: dos tareas que vencen a las 10:00 no se tapan ni se roban el puntero.
+ * Conserva el orden de entrada dentro de cada sub-columna.
+ */
+export function laneTaskMarkers<T extends { minute: number }>(
+	markers: T[],
+	minGapMin: number
+): LanedMarker<T>[] {
+	const items = markers
+		.map((item) => ({ item, lane: 0, lanes: 1 }))
+		.sort((a, b) => a.item.minute - b.item.minute);
+
+	let group: LanedMarker<T>[] = [];
+	let groupEnd = -Infinity;
+	const closeGroup = () => {
+		const lanes = group.reduce((max, it) => Math.max(max, it.lane + 1), 1);
+		for (const it of group) it.lanes = lanes;
+		group = [];
+	};
+
+	for (const it of items) {
+		if (group.length > 0 && it.item.minute >= groupEnd) closeGroup();
+		let lane = 0;
+		while (group.some((g) => g.lane === lane && g.item.minute + minGapMin > it.item.minute)) lane++;
+		it.lane = lane;
+		group.push(it);
+		groupEnd = Math.max(groupEnd, it.item.minute + minGapMin);
+	}
+	closeGroup();
+	return items;
 }
 
 /**

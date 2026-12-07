@@ -82,7 +82,29 @@ const {
  * la escritura; el resto (crear, completar, borrar, conflictos) vive en la vista
  * de tareas.
  */
-const { tasks: tareas, cargar: cargarTareas, writeTask: writeTarea } = useTasks();
+const {
+	tasks: tareas,
+	notices: avisosTareas,
+	cargar: cargarTareas,
+	writeTask: writeTarea,
+} = useTasks();
+
+/**
+ * Los avisos que ve la persona: los del calendario y los de las tareas juntos.
+ * Sin esto, un fallo al leer las tareas (el servicio caído, un impostor) se queda
+ * en los avisos de su propia instancia y la grilla se ve vacía sin decir por qué.
+ */
+const avisosMostrados = computed(() => [...avisos.value, ...avisosTareas.value]);
+
+/**
+ * «Actualizar» relee también las tareas: si la primera lectura falló y el
+ * servicio se recuperó sin que el almacén avisara de un cambio, apretar el botón
+ * las trae, igual que a los eventos.
+ */
+function onRefresh() {
+	void refresh();
+	void cargarTareas();
+}
 
 /**
  * Una tarea a la que se le reservó o movió el rato en la grilla: se guarda por el
@@ -430,7 +452,7 @@ onMounted(async () => {
           :icon-alt="t('calendario.actualizar')"
           :title="t('calendario.actualizar')"
           :disabled="cargando"
-          @click="refresh()" />
+          @click="onRefresh()" />
       </template>
     </template>
 
@@ -498,7 +520,7 @@ onMounted(async () => {
       :hidden-calendars="hiddenCalendars"
       :categories="categories"
       :hidden-categories="hiddenCategories"
-      :notices="avisos"
+      :notices="avisosMostrados"
       :sync-statuses="syncStatuses"
       :refresh-failures="refreshFailures"
       :zone="zona"

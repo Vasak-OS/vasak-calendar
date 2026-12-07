@@ -32,6 +32,8 @@ import {
 	datedTasksOf,
 	draggedTaskMinute,
 	isTaskSlotDraggable,
+	type LanedMarker,
+	laneTaskMarkers,
 	taskDueMinutes,
 	taskSlotPicker,
 } from '@/tools/task-grid';
@@ -130,7 +132,8 @@ const columnsData = computed(() =>
 			day,
 			allDay: allDayOf(events, day.clave, props.zone),
 			allDayTasks,
-			markers,
+			// Repartidos en sub-columnas: dos tareas a la misma hora no se tapan.
+			markers: laneTaskMarkers(markers, MIN_BLOCK_PX / PX_PER_MINUTE),
 			placed: placeEvents(events, day.clave, props.zone, MIN_BLOCK_PX / PX_PER_MINUTE),
 		};
 	})
@@ -277,10 +280,15 @@ function taskDescriptionOf(task: Task): string {
 	return interpolar(t('calendario.tareaVence'), taskTimeOf(task), taskTitleOf(task));
 }
 
-/** El alto del marcador: un punto, no un bloque; con un piso tocable. */
-const markerStyle = (minute: number) => ({
-	top: `${minute * PX_PER_MINUTE}px`,
+/**
+ * Dónde va el marcador: un punto a su minuto, no un bloque; con un piso tocable,
+ * y en su sub-columna cuando comparte la hora con otra tarea.
+ */
+const markerStyle = (m: LanedMarker<TaskMarker>) => ({
+	top: `${m.item.minute * PX_PER_MINUTE}px`,
 	minHeight: `${MIN_BLOCK_PX}px`,
+	left: `${(m.lane / m.lanes) * 100}%`,
+	width: `${100 / m.lanes}%`,
 });
 
 /** El arrastre de un marcador de tarea: a qué minuto y a qué columna va. */
@@ -431,8 +439,10 @@ const gutter = { scrollbarGutter: 'stable' };
                 :key="`task-${task.task_id}`"
                 class="flex min-h-8 min-w-0 items-center gap-1 rounded-corner-xs border border-ui-line-weak border-dashed px-1 text-tx-muted text-xs"
                 :title="taskDescriptionOf(task)"
-                :aria-label="taskDescriptionOf(task)"
                 data-testid="all-day-task">
+                <!-- El nombre accesible va en texto oculto, no en `aria-label`:
+                     un `div` tiene rol genérico y no se nombra con `aria-label`. -->
+                <span class="sr-only">{{ taskDescriptionOf(task) }}</span>
                 <ThemeIcon name="object-select" type="symbol" :size="12" alt="" />
                 <span class="truncate" :class="{ 'line-through': task.done }" aria-hidden="true">
                   {{ taskTitleOf(task) }}
@@ -528,26 +538,29 @@ const gutter = { scrollbarGutter: 'stable' };
                      se emite `taskChange` con el vencimiento nuevo. -->
                 <div
                   v-for="m in markers"
-                  :key="`task-${m.task.task_id}`"
-                  class="absolute inset-x-0 flex min-w-0 items-center gap-1 overflow-hidden rounded-corner-xs border border-ui-line border-dashed bg-ui-surface px-1 text-tx-muted text-xs"
+                  :key="`task-${m.item.task.task_id}`"
+                  class="absolute flex min-w-0 items-center gap-1 overflow-hidden rounded-corner-xs border border-ui-line border-dashed bg-ui-surface px-1 text-tx-muted text-xs"
                   :class="[
-                    taskDraggable(m.task) ? 'cursor-move touch-none' : 'cursor-not-allowed',
-                    taskDrag?.moved && taskDrag.m === m ? 'opacity-40' : '',
+                    taskDraggable(m.item.task) ? 'cursor-move touch-none' : 'cursor-not-allowed',
+                    taskDrag?.moved && taskDrag.m === m.item ? 'opacity-40' : '',
                   ]"
-                  :style="markerStyle(m.minute)"
-                  :title="taskDescriptionOf(m.task)"
-                  :aria-label="taskDescriptionOf(m.task)"
+                  :style="markerStyle(m)"
+                  :title="taskDescriptionOf(m.item.task)"
                   data-testid="task-marker"
-                  @pointerdown="startTaskDrag($event, m, day.clave)"
+                  @pointerdown="startTaskDrag($event, m.item, day.clave)"
                   @pointermove="moveTaskDrag"
                   @pointerup="endTaskDrag(true)"
                   @pointercancel="endTaskDrag(false)">
+                  <!-- El nombre accesible va en texto oculto, no en `aria-label`:
+                       un `div` tiene rol genérico y no se nombra con `aria-label`;
+                       los lectores de pantalla lo leen del texto, como en el mes. -->
+                  <span class="sr-only">{{ taskDescriptionOf(m.item.task) }}</span>
                   <ThemeIcon name="object-select" type="symbol" :size="12" alt="" />
-                  <span class="shrink-0 tabular-nums" aria-hidden="true">{{ taskTimeOf(m.task) }}</span>
-                  <span class="truncate" :class="{ 'line-through': m.task.done }" aria-hidden="true">
-                    {{ taskTitleOf(m.task) }}
+                  <span class="shrink-0 tabular-nums" aria-hidden="true">{{ taskTimeOf(m.item.task) }}</span>
+                  <span class="truncate" :class="{ 'line-through': m.item.task.done }" aria-hidden="true">
+                    {{ taskTitleOf(m.item.task) }}
                   </span>
-                  <SyncBadge :event="m.task" compact />
+                  <SyncBadge :event="m.item.task" compact />
                 </div>
                 <!-- La vista previa del marcador al arrastrarlo, al minuto donde cae. -->
                 <div

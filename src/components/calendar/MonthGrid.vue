@@ -76,12 +76,27 @@ const weeks = computed(() => {
 	return rows;
 });
 
-function visibleOf(day: Dia): CalendarEvent[] {
-	return props.eventsOf(day.clave).slice(0, VISIBLE_EVENTS);
+/**
+ * Cuántos eventos y tareas se muestran y cuántos quedan afuera, con **un solo
+ * presupuesto** para los dos: la celda no crece con su contenido (si lo hiciera,
+ * un día cargado aplastaría a los otros de su semana), así que los eventos llenan
+ * hasta `VISIBLE_EVENTS` lugares y las tareas el resto. Lo que no entra —eventos
+ * **y** tareas— se cuenta junto, para que una tarea escondida no desaparezca sin
+ * dejar número.
+ */
+function budgetOf(day: Dia): { events: CalendarEvent[]; tasks: Task[]; overflow: number } {
+	const allEvents = props.eventsOf(day.clave);
+	const allTasks = props.tasks ? datedTasksOf(props.tasks, day.clave, props.zone) : [];
+	const events = allEvents.slice(0, VISIBLE_EVENTS);
+	const tasks = allTasks.slice(0, Math.max(0, VISIBLE_EVENTS - events.length));
+	const overflow = allEvents.length - events.length + (allTasks.length - tasks.length);
+	return { events, tasks, overflow };
 }
 
-function overflowOf(day: Dia): number {
-	return Math.max(0, props.eventsOf(day.clave).length - VISIBLE_EVENTS);
+/** El presupuesto de cada día, calculado una vez para que la celda no lo repita. */
+const budgets = computed(() => new Map(props.days.map((day) => [day.clave, budgetOf(day)])));
+function cell(day: Dia): { events: CalendarEvent[]; tasks: Task[]; overflow: number } {
+	return budgets.value.get(day.clave) ?? { events: [], tasks: [], overflow: 0 };
 }
 
 function titleOf(event: CalendarEvent): string {
@@ -126,11 +141,6 @@ function overflowSummary(count: number): string {
 }
 
 // ── Las tareas que vencen ese día ──────────────────────────────────────────
-
-/** Las tareas con vencimiento en ese día, dibujadas como marcador de tarea. */
-function tasksOf(day: Dia): Task[] {
-	return props.tasks ? datedTasksOf(props.tasks, day.clave, props.zone) : [];
-}
 
 function taskTitleOf(task: Task): string {
 	return task.title.trim() || t('tareas.sinTitulo');
@@ -235,7 +245,7 @@ function taskDescriptionOf(task: Task): string {
 
             <ul class="flex min-h-0 flex-col gap-0.5 overflow-hidden">
               <li
-                v-for="event in visibleOf(day)"
+                v-for="event in cell(day).events"
                 :key="`${event.uid}-${event.start}`"
                 class="flex min-w-0 items-center gap-1 truncate rounded-corner-xs bg-ui-surface/60 px-1 py-0.5 text-xs"
                 :title="descriptionOf(event)">
@@ -265,16 +275,14 @@ function taskDescriptionOf(task: Task): string {
                      celda apretada no hay lugar para el texto, que va en el globo. -->
                 <SyncBadge :event="event" compact />
               </li>
-              <li v-if="overflowOf(day) > 0" class="break-words px-1 text-tx-muted text-xs">
-                {{ overflowSummary(overflowOf(day)) }}
-              </li>
               <!-- Las tareas que vencen ese día: con borde punteado, el icono de
                    «hecho» y el texto apagado, para que se lean como tarea y no
                    como un evento (un evento es un bloque lleno; una tarea, un
                    vencimiento). Sin marca de color del costado: la tarea no es
-                   del calendario de un evento. -->
+                   del calendario de un evento. Comparten el presupuesto de la
+                   celda con los eventos, así que lo que no entra se cuenta abajo. -->
               <li
-                v-for="task in tasksOf(day)"
+                v-for="task in cell(day).tasks"
                 :key="`task-${task.task_id}`"
                 class="flex min-w-0 items-center gap-1 truncate rounded-corner-xs border border-ui-line-weak border-dashed px-1 py-0.5 text-tx-muted text-xs"
                 :title="taskDescriptionOf(task)"
@@ -288,6 +296,11 @@ function taskDescriptionOf(task: Task): string {
                   {{ taskTitleOf(task) }}
                 </span>
                 <SyncBadge :event="task" compact />
+              </li>
+              <!-- Lo que no entró, eventos y tareas juntos: una tarea escondida
+                   no desaparece sin número. -->
+              <li v-if="cell(day).overflow > 0" class="break-words px-1 text-tx-muted text-xs">
+                {{ overflowSummary(cell(day).overflow) }}
               </li>
             </ul>
           </div>
