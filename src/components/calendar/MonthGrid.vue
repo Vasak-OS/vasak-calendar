@@ -137,7 +137,7 @@ function foreignZoneOf(event: CalendarEvent): string {
 }
 
 function overflowSummary(count: number): string {
-	return interpolar(t(claveSegunCantidad('calendario.masEventos', count)), count);
+	return interpolar(t(claveSegunCantidad('calendario.masItems', count)), count);
 }
 
 // ── Las tareas que vencen ese día ──────────────────────────────────────────

@@ -38,8 +38,8 @@ calendario:
   zonaBuscar: "Buscar una zona…"
   zonaSinResultados: "Ninguna zona coincide"
   viendoEn: "Viendo la hora de {0}"
-  masEventosOne: "+{0} evento más"
-  masEventosOther: "+{0} eventos más"
+  masItemsOne: "+{0} más"
+  masItemsOther: "+{0} más"
   sinEventos: Sin eventos
   conEventos: "{0}, con eventos"
 cuentas:

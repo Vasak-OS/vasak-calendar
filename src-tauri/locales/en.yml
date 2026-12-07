@@ -24,8 +24,8 @@ calendario:
   zonaBuscar: "Search a zone…"
   zonaSinResultados: "No zone matches"
   viendoEn: "Showing {0} time"
-  masEventosOne: "+{0} more event"
-  masEventosOther: "+{0} more events"
+  masItemsOne: "+{0} more"
+  masItemsOther: "+{0} more"
   sinEventos: No events
   conEventos: "{0}, has events"
 cuentas:
