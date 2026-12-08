@@ -3,7 +3,7 @@
  * `tools/goals.ts` y la orquestación de `createGoal` en el composable.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { effectScope } from 'vue';
 import { useCalendario } from '@/composables/use-calendario';
 import {
@@ -12,11 +12,13 @@ import {
 	GOAL_PROP,
 	GOAL_SPEC_PROP,
 	type GoalSpec,
+	goalBlocksInWeek,
 	goalBlocksOf,
 	goalProgress,
 	goalTemplateOf,
 	parseGoalSpec,
 	serializeGoalSpec,
+	weekKeys,
 	weekStartOf,
 } from '@/tools/goals';
 import type { CalendarEvent } from '@/tools/mes';
@@ -105,7 +107,7 @@ describe('weekStartOf', () => {
 
 describe('buildGoalBlocks', () => {
 	test('coloca perPeriod bloques en los primeros días aceptables, al comienzo del horario', () => {
-		const bloques = buildGoalBlocks(SPEC, 'g1', 'Correr', '2026-12-07', 'UTC');
+		const bloques = buildGoalBlocks(SPEC, 'g1', 'Correr', '2026-12-07', 'UTC', '2026-12-07');
 		expect(bloques.map((b) => b.start.value)).toEqual([
 			'20261207T180000Z',
 			'20261208T180000Z',
@@ -125,18 +127,18 @@ describe('buildGoalBlocks', () => {
 	test('sólo usa los días aceptables y no pasa de los que haya', () => {
 		// Sábado y domingo nada más: 2 bloques aunque se pidan 3.
 		const finde: GoalSpec = { ...SPEC, days: [0, 6] };
-		const bloques = buildGoalBlocks(finde, 'g1', 'Leer', '2026-12-07', 'UTC');
+		const bloques = buildGoalBlocks(finde, 'g1', 'Leer', '2026-12-07', 'UTC', '2026-12-07');
 		expect(bloques.map((b) => b.start.value.slice(0, 8))).toEqual(['20261212', '20261213']);
 	});
 
 	test('nunca coloca más de una vez por día', () => {
-		const bloques = buildGoalBlocks({ ...SPEC, perPeriod: 21 }, 'g1', 'X', '2026-12-07', 'UTC');
+		const bloques = buildGoalBlocks({ ...SPEC, perPeriod: 21 }, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-07');
 		expect(bloques).toHaveLength(5);
 	});
 
 	test('un bloque que se pasa de la medianoche se recorta a 23:59', () => {
 		const largo: GoalSpec = { ...SPEC, perPeriod: 1, blockMinutes: 300, hours: [22, 24] };
-		const [b] = buildGoalBlocks(largo, 'g1', 'X', '2026-12-07', 'UTC');
+		const [b] = buildGoalBlocks(largo, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-07');
 		expect(b.start.value).toBe('20261207T220000Z');
 		expect(b.end.value).toBe('20261207T235900Z');
 	});
@@ -147,12 +149,73 @@ describe('buildGoalBlocks', () => {
 			'g1',
 			'X',
 			'2026-12-07',
-			'America/Argentina/Buenos_Aires'
+			'America/Argentina/Buenos_Aires',
+			'2026-12-07'
 		);
 		expect(b.start).toEqual({
 			value: '20261207T180000',
 			params: ['TZID=America/Argentina/Buenos_Aires'],
 		});
+	});
+
+	test('con notBefore a mitad de semana no agenda los días ya pasados', () => {
+		const bloques = buildGoalBlocks(SPEC, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-09');
+		expect(bloques.map((b) => b.start.value.slice(0, 8))).toEqual([
+			'20261209',
+			'20261210',
+			'20261211',
+		]);
+	});
+
+	test('notBefore es inclusivo: el propio día cuenta', () => {
+		const [b] = buildGoalBlocks({ ...SPEC, perPeriod: 1 }, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-08');
+		expect(b.start.value.slice(0, 8)).toBe('20261208');
+	});
+
+	test('con notBefore anterior al comienzo de la semana se comporta como siempre', () => {
+		const bloques = buildGoalBlocks(SPEC, 'g1', 'X', '2026-12-07', 'UTC', '2026-01-01');
+		expect(bloques.map((b) => b.start.value.slice(0, 8))).toEqual(['20261207', '20261208', '20261209']);
+	});
+
+	test('con notBefore pasada la semana no agenda nada', () => {
+		expect(buildGoalBlocks(SPEC, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-14')).toEqual([]);
+	});
+
+	test('un bloque más largo que la ventana se recorta al fin del horario', () => {
+		const largo: GoalSpec = { ...SPEC, perPeriod: 1, blockMinutes: 120, hours: [9, 10] };
+		const [b] = buildGoalBlocks(largo, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-07');
+		expect(b.start.value).toBe('20261207T090000Z');
+		expect(b.end.value).toBe('20261207T100000Z');
+	});
+
+	test('un bloque que entra en la ventana queda entero', () => {
+		const corto: GoalSpec = { ...SPEC, perPeriod: 1, blockMinutes: 60, hours: [9, 10] };
+		const [b] = buildGoalBlocks(corto, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-07');
+		expect(b.end.value).toBe('20261207T100000Z');
+		const medio: GoalSpec = { ...SPEC, perPeriod: 1, blockMinutes: 45, hours: [9, 12] };
+		const [c] = buildGoalBlocks(medio, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-07');
+		expect(c.end.value).toBe('20261207T094500Z');
+	});
+});
+
+describe('weekKeys', () => {
+	test('son siete fechas consecutivas desde el lunes', () => {
+		expect(weekKeys('2026-12-07')).toEqual([
+			'2026-12-07',
+			'2026-12-08',
+			'2026-12-09',
+			'2026-12-10',
+			'2026-12-11',
+			'2026-12-12',
+			'2026-12-13',
+		]);
+	});
+
+	test('cruza el cambio de mes y de año', () => {
+		const dias = weekKeys('2026-12-28');
+		expect(dias[3]).toBe('2026-12-31');
+		expect(dias[4]).toBe('2027-01-01');
+		expect(dias[6]).toBe('2027-01-03');
 	});
 });
 
@@ -201,6 +264,39 @@ describe('goalBlocksOf / goalTemplateOf', () => {
 	test('la plantilla es el evento de todo el día del objetivo', () => {
 		expect(goalTemplateOf(eventos, 'g1')?.all_day).toBe(true);
 		expect(goalTemplateOf(eventos, 'g2')).toBeUndefined();
+	});
+});
+
+/** Un bloque con hora de inicio dada. */
+function bloqueEn(goal: string, start: string): CalendarEvent {
+	return { ...ev(goal, false), start, end: start };
+}
+
+describe('goalBlocksInWeek', () => {
+	const eventos = [
+		bloqueEn('g1', '2026-12-07T18:00:00Z'), // lunes de la semana
+		bloqueEn('g1', '2026-12-13T18:00:00Z'), // domingo de la semana
+		bloqueEn('g1', '2026-12-14T18:00:00Z'), // lunes siguiente
+		bloqueEn('g1', '2026-12-06T18:00:00Z'), // domingo anterior
+		bloqueEn('g2', '2026-12-08T18:00:00Z'), // otro objetivo
+		ev('g1', true), // la plantilla no es bloque
+	];
+
+	test('deja sólo los bloques del objetivo dentro de la semana', () => {
+		const r = goalBlocksInWeek(eventos, 'g1', '2026-12-07', 'UTC');
+		expect(r.map((b) => b.start)).toEqual(['2026-12-07T18:00:00Z', '2026-12-13T18:00:00Z']);
+	});
+
+	test('un bloque de otro objetivo queda afuera', () => {
+		expect(goalBlocksInWeek(eventos, 'g2', '2026-12-07', 'UTC')).toHaveLength(1);
+		expect(goalBlocksInWeek(eventos, 'nada', '2026-12-07', 'UTC')).toHaveLength(0);
+	});
+
+	test('mira el día civil en la zona de la agenda, no en UTC', () => {
+		// 02:00Z del lunes 14 es todavía el domingo 13 en Buenos Aires (UTC-3).
+		const e = [bloqueEn('g1', '2026-12-14T02:00:00Z')];
+		expect(goalBlocksInWeek(e, 'g1', '2026-12-07', 'America/Argentina/Buenos_Aires')).toHaveLength(1);
+		expect(goalBlocksInWeek(e, 'g1', '2026-12-07', 'UTC')).toHaveLength(0);
 	});
 });
 
@@ -273,6 +369,21 @@ describe('createGoal', () => {
 			}
 			expect(cargas().length - antes).toBe(1);
 		});
+	});
+
+	test('un objetivo creado a mitad de semana no escribe bloques antes de hoy', async () => {
+		// Jueves 10 de diciembre: Lun-Mié ya pasaron, sólo quedan jueves y viernes.
+		setSystemTime(new Date('2026-12-10T12:00:00Z'));
+		try {
+			await enUnAmbito(async (cal) => {
+				await cal.createGoal(SPEC, 'Correr', 'google/1');
+				const puestas = escrituras().map((i) => JSON.parse((i.args as { payload: string }).payload));
+				const bloques = puestas.slice(1);
+				expect(bloques.map((b) => b.start.value.slice(0, 8))).toEqual(['20261210', '20261211']);
+			});
+		} finally {
+			setSystemTime();
+		}
 	});
 
 	test('un calendario mal formado o un nombre vacío no escribe nada', async () => {

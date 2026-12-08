@@ -31,17 +31,19 @@ import { type AppMode, isAppMode, savedMode, saveMode } from '@/tools/app-mode';
 import { buildRsvp, type Partstat } from '@/tools/event-form';
 import {
 	type GoalSpec,
-	goalBlocksOf,
+	goalBlocksInWeek,
 	goalProgress,
 	goalTemplateOf,
 	parseGoalSpec,
+	weekKeys,
+	weekStartOf,
 } from '@/tools/goals';
 import type { CalendarEvent } from '@/tools/mes';
 import { NARROW_ONLY, type Pane, paneClass, WIDE_ONLY } from '@/tools/narrow-layout';
 import { buildTaskDueChange } from '@/tools/task-grid';
 import { buildTimeChange } from '@/tools/time-grid';
 import { periodTitle } from '@/tools/views';
-import { civilDe } from '@/tools/zona';
+import { civilDe, claveCivil } from '@/tools/zona';
 
 const { t, locale } = useI18n();
 const {
@@ -246,21 +248,22 @@ const goalIds = computed(() => {
 
 // Para cada objetivo nuevo, leer su especificación del evento plantilla una vez.
 // La plantilla es el evento de todo-el-día con ese `goal`; su `goalSpec` trae el
-// JSON. Un objetivo sin plantilla a la vista queda sin progreso, no roto.
+// JSON. Sólo se cachea una lectura exitosa: si la plantilla todavía no está a la
+// vista o la lectura falla, no se guarda nada y se reintenta al recargar (#96);
+// un `null` cacheado es «la spec no se entendió», que sí es definitivo.
 watch(
 	goalIds,
 	async (ids) => {
 		for (const id of ids) {
 			if (goalSpecs.value.has(id)) continue;
 			const template = goalTemplateOf(eventos.value, id);
-			goalSpecs.value.set(id, null);
 			if (!template) continue;
 			try {
 				const detail = await getEvent(template.uid);
 				goalSpecs.value.set(id, parseGoalSpec(detail.goalSpec));
 				goalSpecs.value = new Map(goalSpecs.value);
 			} catch {
-				// Un objetivo cuya plantilla no se pudo leer queda sin progreso.
+				// Lectura fallida: no se cachea, se reintenta en la próxima carga.
 			}
 		}
 	},
@@ -270,12 +273,20 @@ watch(
 /** Cada objetivo con su nombre y su progreso de la semana («2 de 3»). */
 const goalsView = computed(() => {
 	const nowIso = new Date().toISOString();
+	const weekStart = weekStartOf(claveCivil(civilDe(new Date(), zona.value)));
+	// La tira cuenta la **semana en curso**. Sólo tiene sentido si esa semana
+	// entera está a la vista: si la grilla no cubre los siete días, sus bloques no
+	// están cargados y el conteo mentiría (#96). Entonces no se muestra.
+	const aLaVista = new Set(dias.value.map((d) => d.clave));
+	for (const clave of weekKeys(weekStart)) {
+		if (!aLaVista.has(clave)) return [];
+	}
 	const out: { id: string; name: string; done: number; total: number }[] = [];
 	for (const id of goalIds.value) {
 		const spec = goalSpecs.value.get(id);
 		if (!spec) continue;
 		const template = goalTemplateOf(eventos.value, id);
-		const blocks = goalBlocksOf(eventos.value, id);
+		const blocks = goalBlocksInWeek(eventos.value, id, weekStart, zona.value);
 		const { done, total } = goalProgress(blocks, spec.perPeriod, nowIso);
 		out.push({ id, name: template?.title ?? '', done, total });
 	}

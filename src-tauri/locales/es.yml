@@ -247,6 +247,7 @@ objetivo:
   calendario: Calendario
   vecesPorSemana: Veces por semana
   duracion: Duración de cada vez
+  duracionNoEntra: La duración no entra en el horario elegido.
   # {0} los minutos.
   minutos: "{0} min"
   desde: Desde

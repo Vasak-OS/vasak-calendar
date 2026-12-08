@@ -106,13 +106,17 @@ function toggleDay(value: number, on: boolean) {
 	}
 }
 
+/** Si la duración elegida entra en la ventana horaria (`hasta - desde`). */
+const durationFits = computed(() => form.blockMinutes <= (form.toHour - form.fromHour) * 60);
+
 /** Si lo que hay alcanza para crear: nombre, calendario, al menos un día y un rango válido. */
 const canSave = computed(
 	() =>
 		form.name.trim().length > 0 &&
 		form.calendar.length > 0 &&
 		form.days.size > 0 &&
-		form.fromHour < form.toHour
+		form.fromHour < form.toHour &&
+		durationFits.value
 );
 
 function reset() {
@@ -207,6 +211,13 @@ function onSave() {
               :disabled="busy"
               @update:model-value="toggleDay(d.value, $event)" />
           </fieldset>
+
+          <p
+            v-if="form.fromHour < form.toHour && !durationFits"
+            class="text-body-s text-tx-muted"
+            role="status">
+            {{ t('objetivo.duracionNoEntra') }}
+          </p>
 
           <p v-if="error" class="text-body-s text-tx-muted" role="status">{{ error }}</p>
         </div>

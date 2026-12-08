@@ -23,6 +23,7 @@
 
 import { allDayToIcal, dateTimeToIcal, type IcalDate } from '@/tools/ical-date';
 import type { CalendarEvent } from '@/tools/mes';
+import { civilDe, claveCivil } from '@/tools/zona';
 
 /** El nombre de la propiedad `X-` del objetivo y de su especificación. */
 export const GOAL_PROP = 'X-VASAK-GOAL';
@@ -131,6 +132,11 @@ export function weekStartOf(day: string): string {
 	return addDays(day, -backToMonday);
 }
 
+/** Los siete `AAAA-MM-DD` de la semana que empieza en `weekStartDate`. */
+export function weekKeys(weekStartDate: string): string[] {
+	return Array.from({ length: 7 }, (_, i) => addDays(weekStartDate, i));
+}
+
 /** `AAAA-MM-DD` más `n` días, por fecha civil (sin arrastre de huso). */
 function addDays(day: string, n: number): string {
 	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
@@ -167,6 +173,10 @@ function wallTime(hour: number, minute: number): string {
  * un bloque en cada uno al comienzo del horario (`hours[0]`), con la duración
  * pedida. Si no hay suficientes días aceptables, coloca los que haya.
  *
+ * `notBefore` (`AAAA-MM-DD`, hoy en la zona de la agenda) es el primer día que se
+ * agenda: un objetivo creado a mitad de semana arranca desde hoy y **no** rellena
+ * los días ya pasados, que si no contarían como cumplidos de entrada (#96).
+ *
  * Devuelve los bloques listos para `putEvent`, cada uno marcado con
  * `X-VASAK-GOAL:<goalId>`.
  */
@@ -175,20 +185,24 @@ export function buildGoalBlocks(
 	goalId: string,
 	name: string,
 	weekStartDate: string,
-	zone: string
+	zone: string,
+	notBefore: string
 ): GoalBlock[] {
 	const blocks: GoalBlock[] = [];
-	const [fromHour] = spec.hours;
+	const [fromHour, toHour] = spec.hours;
 	for (let offset = 0; offset < 7 && blocks.length < spec.perPeriod; offset++) {
 		const day = addDays(weekStartDate, offset);
+		if (day < notBefore) {
+			continue;
+		}
 		if (!spec.days.includes(weekdayOf(day))) {
 			continue;
 		}
 		const startWall = `${day}T${wallTime(fromHour, 0)}`;
 		const start = dateTimeToIcal(startWall, zone);
-		const endMinutes = fromHour * 60 + spec.blockMinutes;
-		// Un bloque no cruza la medianoche en la Fase 1: si se pasa del día, se
-		// recorta al final del día. Un hábito de un bloque tan largo no es el caso.
+		// El bloque no se pasa del horario elegido (`hours[1]`) ni de la medianoche:
+		// una duración más larga que la ventana se recorta a su fin, no la desborda.
+		const endMinutes = Math.min(fromHour * 60 + spec.blockMinutes, toHour * 60);
 		const endWall =
 			endMinutes >= MAX_BLOCK_MINUTES
 				? `${day}T23:59`
@@ -238,6 +252,24 @@ export function buildGoalTemplate(
 /** Los bloques (eventos con hora) de un objetivo entre los eventos del mes. */
 export function goalBlocksOf(events: CalendarEvent[], goalId: string): CalendarEvent[] {
 	return events.filter((e) => e.goal === goalId && !e.all_day);
+}
+
+/**
+ * Los bloques de un objetivo que caen en la semana que empieza en `weekStartDate`,
+ * mirados en la zona de la agenda. Acota el conteo a la semana: un bloque movido a
+ * otra semana (o de una semana vecina a la vista) no infla el «3 de 3» (#96).
+ */
+export function goalBlocksInWeek(
+	events: CalendarEvent[],
+	goalId: string,
+	weekStartDate: string,
+	zone: string
+): CalendarEvent[] {
+	const weekEnd = addDays(weekStartDate, 7);
+	return goalBlocksOf(events, goalId).filter((b) => {
+		const day = claveCivil(civilDe(new Date(b.start), zone));
+		return day >= weekStartDate && day < weekEnd;
+	});
 }
 
 /** La plantilla (evento all-day) de un objetivo, si está entre los eventos. */

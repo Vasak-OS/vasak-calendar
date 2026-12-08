@@ -3,6 +3,12 @@
 //! Lo que hay acá no es decoración: cada pieza resuelve algo que en las
 //! aplicaciones reales del escritorio se rompió al menos una vez.
 
+// Los tests serializan el bus de D-Bus con un Mutex de `test_bus` que se
+// sostiene a través de `.await`. Es intencional y seguro (un solo test a la
+// vez); una versión nueva de clippy lo marca como `await_holding_lock`, así
+// que se silencia sólo en los tests.
+#![cfg_attr(test, allow(clippy::await_holding_lock))]
+
 mod caldav;
 mod comandos;
 mod commands;

@@ -228,6 +228,7 @@ objetivo:
   calendario: Calendar
   vecesPorSemana: Times per week
   duracion: Duration each time
+  duracionNoEntra: The duration doesn't fit the chosen time range.
   # {0} the minutes.
   minutos: "{0} min"
   desde: From

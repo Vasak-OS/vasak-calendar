@@ -545,12 +545,13 @@ export function useCalendario() {
 			return 'editor.faltaTitulo';
 		}
 		const goalId = newGoalId();
-		const weekStart = weekStartOf(claveCivil(civilDe(hoy.value, zona.value)));
+		const hoyCivil = claveCivil(civilDe(hoy.value, zona.value));
+		const weekStart = weekStartOf(hoyCivil);
 		const template = buildGoalTemplate(spec, goalId, titulo, weekStart);
 		if (!template) {
 			return 'editor.fechaInvalida';
 		}
-		const blocks = buildGoalBlocks(spec, goalId, titulo, weekStart, zona.value);
+		const blocks = buildGoalBlocks(spec, goalId, titulo, weekStart, zona.value, hoyCivil);
 		for (const payload of [template, ...blocks]) {
 			try {
 				await invoke('put_event', {
