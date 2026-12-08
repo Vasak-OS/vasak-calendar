@@ -545,7 +545,10 @@ export function useCalendario() {
 			return 'editor.faltaTitulo';
 		}
 		const goalId = newGoalId();
-		const ahora = civilDe(hoy.value, zona.value);
+		// La hora de **ahora mismo**, no la del heartbeat `hoy` (que sólo se mueve al
+		// cambiar de día o al recuperar el foco): si la ventana quedó abierta horas,
+		// `hoy` estaría atrasada y agendaría un bloque de hoy ya terminado (#96).
+		const ahora = civilDe(new Date(), zona.value);
 		const hoyCivil = claveCivil(ahora);
 		const weekStart = weekStartOf(hoyCivil);
 		// El instante de pared de ahora: `buildGoalBlocks` no agenda un bloque que ya

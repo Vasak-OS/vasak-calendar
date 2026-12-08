@@ -425,6 +425,19 @@ describe('createGoal', () => {
 		);
 	});
 
+	test('usa la hora de ahora y no la del heartbeat si la ventana quedó abierta horas', async () => {
+		// El composable nace a las 08:00 (su `hoy` queda ahí); a las 20:00 se crea el
+		// objetivo: el bloque de hoy (18:00-19:00) ya terminó y no se agenda.
+		await conRelojEnUTC('2026-12-10T08:00:00Z', () =>
+			enUnAmbito(async (cal) => {
+				setSystemTime(new Date('2026-12-10T20:00:00Z'));
+				await cal.createGoal(SPEC, 'Correr', 'google/1');
+				const puestas = escrituras().map((i) => JSON.parse((i.args as { payload: string }).payload));
+				expect(puestas.slice(1).map((b) => b.start.value.slice(0, 8))).toEqual(['20261211']);
+			})
+		);
+	});
+
 	test('un calendario mal formado o un nombre vacío no escribe nada', async () => {
 		await enUnAmbito(async (cal) => {
 			expect(await cal.createGoal(SPEC, 'X', 'sin-barra')).toBe('editor.faltaCalendario');
