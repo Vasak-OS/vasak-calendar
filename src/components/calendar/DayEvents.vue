@@ -13,7 +13,7 @@
  * hacer.
  */
 import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
-import { ListGroup, ListRow, StatusDot } from '@vasakgroup/vue-libvasak';
+import { ListGroup, ListRow, StatusDot, ThemeIcon } from '@vasakgroup/vue-libvasak';
 import { computed } from 'vue';
 import EventMarks from '@/components/calendar/EventMarks.vue';
 import SyncBadge from '@/components/calendar/SyncBadge.vue';
@@ -31,13 +31,17 @@ const props = withDefaults(
 		zone: string;
 		/** Qué decir cuando el día no tiene nada. */
 		emptyLabel?: string;
+		/** Mostrar el botón de marcar hecho en los bloques de objetivo. */
+		goalToggle?: boolean;
 	}>(),
-	{ emptyLabel: undefined }
+	{ emptyLabel: undefined, goalToggle: false }
 );
 
 const emit = defineEmits<{
 	/** La persona tocó un evento, para verlo o borrarlo. */
 	open: [event: CalendarEvent];
+	/** Marcar o desmarcar hecho un bloque de objetivo. */
+	goalDone: [event: CalendarEvent, done: boolean];
 }>();
 
 const { t, locale } = useI18n();
@@ -79,9 +83,14 @@ function hasMarks(event: CalendarEvent): boolean {
 	return event.recurring || (!!event.zone && event.zone !== props.zone);
 }
 
-/** Si la fila lleva algo en el costado: las marcas, o el badge de sincronización. */
+/** Si la fila lleva el botón de marcar hecho: es un bloque de objetivo y se pidió. */
+function hasGoalToggle(event: CalendarEvent): boolean {
+	return props.goalToggle && !!event.goal;
+}
+
+/** Si la fila lleva algo en el costado: las marcas, el badge o el botón de hecho. */
 function hasTrailing(event: CalendarEvent): boolean {
-	return hasMarks(event) || isPending(event) || isConflict(event);
+	return hasMarks(event) || isPending(event) || isConflict(event) || hasGoalToggle(event);
 }
 </script>
 
@@ -108,6 +117,24 @@ function hasTrailing(event: CalendarEvent): boolean {
           <!-- El estado de sincronización: «sin sincronizar» o «en conflicto».
                Un evento al día no dibuja nada. -->
           <SyncBadge :event="event" />
+          <!-- Marcar hecho el bloque: el mismo control que la grilla, acá en la
+               fila. Sin ETag no se puede guardar, queda deshabilitado. -->
+          <button
+            v-if="hasGoalToggle(event)"
+            type="button"
+            class="flex h-6 w-6 shrink-0 items-center justify-center text-tx-main transition-colors duration-150 ease-in-out focus-visible:outline-2 focus-visible:outline-ui-focus enabled:hover:bg-ui-hover disabled:cursor-not-allowed disabled:opacity-50"
+            :disabled="!event.etag"
+            :aria-pressed="!!event.goal_done"
+            :aria-label="event.goal_done ? t('objetivo.deshacer') : t('objetivo.marcarHecho')"
+            :title="event.goal_done ? t('objetivo.deshacer') : t('objetivo.marcarHecho')"
+            data-testid="goal-done"
+            @click.stop="emit('goalDone', event, !event.goal_done)">
+            <span
+              class="flex h-4 w-4 items-center justify-center rounded-corner-full border"
+              :class="event.goal_done ? 'border-primary bg-primary/30' : 'border-ui-line'">
+              <ThemeIcon v-if="event.goal_done" name="object-select" type="symbol" :size="12" alt="" />
+            </span>
+          </button>
         </div>
       </template>
     </ListRow>
