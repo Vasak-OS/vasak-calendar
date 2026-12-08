@@ -43,6 +43,10 @@ pub struct EventInCalendar {
     /// Las `CATEGORIES` del evento. Vacías en el camino de cada cuenta, por la
     /// misma razón.
     pub categories: Vec<String>,
+    /// El objetivo al que pertenece el bloque (`X-VASAK-GOAL`), para agrupar los
+    /// bloques de un hábito y contar «2 de 3» (`vasak-calendar#10`). `None` en un
+    /// evento común y en el camino de cada cuenta, que no lo lee.
+    pub goal: Option<String>,
     /// El ETag del evento, para editarlo con precondición (`if_match`). Vacío
     /// cuando el evento no viene del almacén —el camino de cada cuenta lee del
     /// servidor directo, que no da uno que sirva de precondición al almacén— o
@@ -117,6 +121,7 @@ pub async fn account_events<R: tauri::Runtime>(
                         color: calendario.color.clone(),
                         event_color: None,
                         categories: Vec::new(),
+                        goal: None,
                         // Leído del servidor directo: no hay ETag del almacén con
                         // que editar ni cola local que quede pendiente.
                         etag: String::new(),
@@ -387,6 +392,7 @@ mod tests {
             color: Some("#FF5733".into()),
             event_color: Some("#33AAFF".into()),
             categories: vec!["Trabajo".into()],
+            goal: None,
             etag: String::new(),
             sync_state: "synced".into(),
         };

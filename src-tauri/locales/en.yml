@@ -220,3 +220,28 @@ tareas:
     high: High
     medium: Medium
     low: Low
+# The dialog to create a recurring goal and the progress strip (#10, Phase 1).
+objetivo:
+  titulo: New goal
+  nombre: Name
+  nombrePlaceholder: Read, run, meditate…
+  calendario: Calendar
+  vecesPorSemana: Times per week
+  duracion: Duration each time
+  # {0} the minutes.
+  minutos: "{0} min"
+  desde: From
+  hasta: To
+  dias: Preferred days
+  dia:
+    lun: Monday
+    mar: Tuesday
+    mie: Wednesday
+    jue: Thursday
+    vie: Friday
+    sab: Saturday
+    dom: Sunday
+  crear: Create goal
+  # {0} the blocks already met, {1} the week's target.
+  progreso: "{0} of {1}"
+  progresoTitulo: This week's goals

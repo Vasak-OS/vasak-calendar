@@ -23,6 +23,13 @@ import {
 	toggleCategory,
 } from '@/tools/event-categories';
 import { splitGlobalId } from '@/tools/event-form';
+import {
+	buildGoalBlocks,
+	buildGoalTemplate,
+	type GoalSpec,
+	newGoalId,
+	weekStartOf,
+} from '@/tools/goals';
 import { type CalendarEvent, eventsByDay, primeroDelMes, rangoDe } from '@/tools/mes';
 import {
 	isStorePermissionDenied,
@@ -139,6 +146,14 @@ export interface EventDetail {
 	 * con el navegador al tocar «Unirse», nunca solo.
 	 */
 	meetingUrl: string;
+	/** El objetivo al que pertenece el bloque (`X-VASAK-GOAL`), o vacío. */
+	goal: string;
+	/**
+	 * La especificación del objetivo (`X-VASAK-GOAL-SPEC`, JSON) si éste es el
+	 * evento plantilla; vacío en un bloque común. La ventana la parsea con
+	 * `parseGoalSpec`.
+	 */
+	goalSpec: string;
 }
 
 /**
@@ -153,6 +168,8 @@ export async function getEvent(eventId: string, occurrenceId = ''): Promise<Even
 		amIAttendee: raw.am_i_attendee === true,
 		myResponse: typeof raw.my_response === 'string' ? raw.my_response : '',
 		meetingUrl: typeof raw.meeting_url === 'string' ? raw.meeting_url : '',
+		goal: typeof raw.goal === 'string' ? raw.goal : '',
+		goalSpec: typeof raw.goal_spec === 'string' ? raw.goal_spec : '',
 	};
 }
 
@@ -506,6 +523,56 @@ export function useCalendario() {
 	}
 
 	/**
+	 * Crea un objetivo (`vasak-calendar#10`, Fase 1): escribe el evento plantilla
+	 * con su definición (`X-VASAK-GOAL` + `X-VASAK-GOAL-SPEC`) y los bloques de la
+	 * semana en curso, todos marcados con el mismo id. Relee una sola vez al final.
+	 *
+	 * `calendarGlobalId` es el id global `cuenta/número` del calendario destino.
+	 * Devuelve el mensaje del primer fallo, o `null` si salió todo bien. Un bloque
+	 * que falla corta: no se sigue escribiendo una semana a medias.
+	 */
+	async function createGoal(
+		spec: GoalSpec,
+		name: string,
+		calendarGlobalId: string
+	): Promise<string | null> {
+		const parts = splitGlobalId(calendarGlobalId);
+		if (!parts) {
+			return 'editor.faltaCalendario';
+		}
+		const titulo = name.trim();
+		if (!titulo) {
+			return 'editor.faltaTitulo';
+		}
+		const goalId = newGoalId();
+		const weekStart = weekStartOf(claveCivil(civilDe(hoy.value, zona.value)));
+		const template = buildGoalTemplate(spec, goalId, titulo, weekStart);
+		if (!template) {
+			return 'editor.fechaInvalida';
+		}
+		const blocks = buildGoalBlocks(spec, goalId, titulo, weekStart, zona.value);
+		for (const payload of [template, ...blocks]) {
+			try {
+				await invoke('put_event', {
+					accountId: parts.accountId,
+					calendarId: parts.localId,
+					payload: JSON.stringify(payload),
+					ifMatch: '',
+				});
+			} catch (e) {
+				if (isStorePermissionDenied(e)) {
+					sinPermiso.value = true;
+				}
+				console.error('no se pudo crear el objetivo', e);
+				await cargar();
+				return String(e);
+			}
+		}
+		await cargar();
+		return null;
+	}
+
+	/**
 	 * Fija el color de un calendario, por su id global `cuenta/número`. Lo parte y
 	 * encola el cambio; el almacén actualiza el color local en el acto y avisa, con
 	 * lo que `cargar()` relee los calendarios con el color nuevo. `color` es
@@ -825,6 +892,7 @@ export function useCalendario() {
 		refresh,
 		focusDay,
 		writeEvent,
+		createGoal,
 		setCalendarColor,
 		deleteEvent,
 		getConflict,
