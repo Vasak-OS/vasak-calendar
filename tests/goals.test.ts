@@ -334,6 +334,18 @@ function enUnAmbito<T>(uso: (cal: ReturnType<typeof useCalendario>) => Promise<T
 const escrituras = () => invocations.filter((i) => i.command === 'put_event');
 const cargas = () => invocations.filter((i) => i.command === 'store_events');
 
+/** Congela el reloj y fija la zona de la agenda en UTC mientras corre `prueba`. */
+async function conRelojEnUTC(instante: string, prueba: () => Promise<void>): Promise<void> {
+	setSystemTime(new Date(instante));
+	window.localStorage.setItem('vasak-calendar.zona', 'UTC');
+	try {
+		await prueba();
+	} finally {
+		window.localStorage.removeItem('vasak-calendar.zona');
+		setSystemTime();
+	}
+}
+
 describe('createGoal', () => {
 	beforeEach(() => {
 		olvidarTodo();
@@ -343,7 +355,9 @@ describe('createGoal', () => {
 	afterEach(olvidarTodo);
 
 	test('escribe la plantilla all-day y un put_event por bloque, y relee una sola vez', async () => {
-		await enUnAmbito(async (cal) => {
+		// Lunes: los tres días de SPEC (lun-mié) quedan a futuro.
+		await conRelojEnUTC('2026-12-07T12:00:00Z', () =>
+			enUnAmbito(async (cal) => {
 			const antes = cargas().length;
 			expect(await cal.createGoal(SPEC, '  Correr ', 'google/1')).toBeNull();
 
@@ -368,22 +382,20 @@ describe('createGoal', () => {
 				expect(b.start.params).not.toEqual(['VALUE=DATE']);
 			}
 			expect(cargas().length - antes).toBe(1);
-		});
+			})
+		);
 	});
 
 	test('un objetivo creado a mitad de semana no escribe bloques antes de hoy', async () => {
 		// Jueves 10 de diciembre: Lun-Mié ya pasaron, sólo quedan jueves y viernes.
-		setSystemTime(new Date('2026-12-10T12:00:00Z'));
-		try {
-			await enUnAmbito(async (cal) => {
+		await conRelojEnUTC('2026-12-10T12:00:00Z', () =>
+			enUnAmbito(async (cal) => {
 				await cal.createGoal(SPEC, 'Correr', 'google/1');
 				const puestas = escrituras().map((i) => JSON.parse((i.args as { payload: string }).payload));
 				const bloques = puestas.slice(1);
 				expect(bloques.map((b) => b.start.value.slice(0, 8))).toEqual(['20261210', '20261211']);
-			});
-		} finally {
-			setSystemTime();
-		}
+			})
+		);
 	});
 
 	test('un calendario mal formado o un nombre vacío no escribe nada', async () => {
