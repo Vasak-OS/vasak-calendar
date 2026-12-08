@@ -558,7 +558,17 @@ export function useCalendario() {
 		if (!template) {
 			return 'editor.fechaInvalida';
 		}
-		const blocks = buildGoalBlocks(spec, goalId, titulo, weekStart, zona.value, nowWall);
+		// Los bloques esquivan lo que ya está cargado en la vista: `buildGoalBlocks`
+		// los coloca en el primer hueco libre de cada día (Fase 2).
+		const blocks = buildGoalBlocks(
+			spec,
+			goalId,
+			titulo,
+			weekStart,
+			zona.value,
+			nowWall,
+			eventos.value
+		);
 		for (const payload of [template, ...blocks]) {
 			try {
 				await invoke('put_event', {
