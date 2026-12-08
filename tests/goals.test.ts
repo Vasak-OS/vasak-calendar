@@ -159,7 +159,7 @@ describe('buildGoalBlocks', () => {
 	});
 
 	test('con notBefore a mitad de semana no agenda los días ya pasados', () => {
-		const bloques = buildGoalBlocks(SPEC, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-09');
+		const bloques = buildGoalBlocks(SPEC, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-09T00:00');
 		expect(bloques.map((b) => b.start.value.slice(0, 8))).toEqual([
 			'20261209',
 			'20261210',
@@ -168,17 +168,33 @@ describe('buildGoalBlocks', () => {
 	});
 
 	test('notBefore es inclusivo: el propio día cuenta', () => {
-		const [b] = buildGoalBlocks({ ...SPEC, perPeriod: 1 }, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-08');
+		const [b] = buildGoalBlocks({ ...SPEC, perPeriod: 1 }, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-08T00:00');
 		expect(b.start.value.slice(0, 8)).toBe('20261208');
 	});
 
 	test('con notBefore anterior al comienzo de la semana se comporta como siempre', () => {
-		const bloques = buildGoalBlocks(SPEC, 'g1', 'X', '2026-12-07', 'UTC', '2026-01-01');
+		const bloques = buildGoalBlocks(SPEC, 'g1', 'X', '2026-12-07', 'UTC', '2026-01-01T00:00');
 		expect(bloques.map((b) => b.start.value.slice(0, 8))).toEqual(['20261207', '20261208', '20261209']);
 	});
 
 	test('con notBefore pasada la semana no agenda nada', () => {
-		expect(buildGoalBlocks(SPEC, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-14')).toEqual([]);
+		expect(buildGoalBlocks(SPEC, 'g1', 'X', '2026-12-07', 'UTC', '2026-12-14T00:00')).toEqual([]);
+	});
+
+	test('un bloque de hoy que ya terminó no se agenda, uno que falta sí', () => {
+		const una = { ...SPEC, perPeriod: 1, days: [4] };
+		const manana: GoalSpec = { ...una, hours: [9, 10] };
+		expect(buildGoalBlocks(manana, 'g', 'X', '2026-12-07', 'UTC', '2026-12-10T12:00')).toEqual([]);
+		const tarde: GoalSpec = { ...una, hours: [13, 14] };
+		const [b] = buildGoalBlocks(tarde, 'g', 'X', '2026-12-07', 'UTC', '2026-12-10T12:00');
+		expect(b.start.value).toBe('20261210T130000Z');
+	});
+
+	test('un bloque en curso se agenda; uno que termina justo ahora, no', () => {
+		const una = { ...SPEC, perPeriod: 1, days: [4], blockMinutes: 120 };
+		const [b] = buildGoalBlocks({ ...una, hours: [11, 13] }, 'g', 'X', '2026-12-07', 'UTC', '2026-12-10T12:00');
+		expect(b.start.value).toBe('20261210T110000Z');
+		expect(buildGoalBlocks({ ...una, hours: [10, 12] }, 'g', 'X', '2026-12-07', 'UTC', '2026-12-10T12:00')).toEqual([]);
 	});
 
 	test('un bloque más largo que la ventana se recorta al fin del horario', () => {
@@ -355,8 +371,8 @@ describe('createGoal', () => {
 	afterEach(olvidarTodo);
 
 	test('escribe la plantilla all-day y un put_event por bloque, y relee una sola vez', async () => {
-		// Lunes: los tres días de SPEC (lun-mié) quedan a futuro.
-		await conRelojEnUTC('2026-12-07T12:00:00Z', () =>
+		// Lunes a primera hora: ninguna de las tres ventanas (lun-mié, 18:00) terminó.
+		await conRelojEnUTC('2026-12-07T00:00:00Z', () =>
 			enUnAmbito(async (cal) => {
 			const antes = cargas().length;
 			expect(await cal.createGoal(SPEC, '  Correr ', 'google/1')).toBeNull();
@@ -394,6 +410,17 @@ describe('createGoal', () => {
 				const puestas = escrituras().map((i) => JSON.parse((i.args as { payload: string }).payload));
 				const bloques = puestas.slice(1);
 				expect(bloques.map((b) => b.start.value.slice(0, 8))).toEqual(['20261210', '20261211']);
+			})
+		);
+	});
+
+	test('un objetivo creado después de la hora del bloque de hoy lo salta', async () => {
+		// Jueves 19:30: el bloque de hoy (18:00-19:00) ya terminó, empieza mañana.
+		await conRelojEnUTC('2026-12-10T19:30:00Z', () =>
+			enUnAmbito(async (cal) => {
+				await cal.createGoal(SPEC, 'Correr', 'google/1');
+				const puestas = escrituras().map((i) => JSON.parse((i.args as { payload: string }).payload));
+				expect(puestas.slice(1).map((b) => b.start.value.slice(0, 8))).toEqual(['20261211']);
 			})
 		);
 	});

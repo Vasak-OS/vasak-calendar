@@ -545,13 +545,17 @@ export function useCalendario() {
 			return 'editor.faltaTitulo';
 		}
 		const goalId = newGoalId();
-		const hoyCivil = claveCivil(civilDe(hoy.value, zona.value));
+		const ahora = civilDe(hoy.value, zona.value);
+		const hoyCivil = claveCivil(ahora);
 		const weekStart = weekStartOf(hoyCivil);
+		// El instante de pared de ahora: `buildGoalBlocks` no agenda un bloque que ya
+		// terminó (día pasado u hora pasada de hoy).
+		const nowWall = `${hoyCivil}T${String(ahora.hora).padStart(2, '0')}:${String(ahora.minuto).padStart(2, '0')}`;
 		const template = buildGoalTemplate(spec, goalId, titulo, weekStart);
 		if (!template) {
 			return 'editor.fechaInvalida';
 		}
-		const blocks = buildGoalBlocks(spec, goalId, titulo, weekStart, zona.value, hoyCivil);
+		const blocks = buildGoalBlocks(spec, goalId, titulo, weekStart, zona.value, nowWall);
 		for (const payload of [template, ...blocks]) {
 			try {
 				await invoke('put_event', {

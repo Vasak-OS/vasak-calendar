@@ -173,9 +173,12 @@ function wallTime(hour: number, minute: number): string {
  * un bloque en cada uno al comienzo del horario (`hours[0]`), con la duración
  * pedida. Si no hay suficientes días aceptables, coloca los que haya.
  *
- * `notBefore` (`AAAA-MM-DD`, hoy en la zona de la agenda) es el primer día que se
- * agenda: un objetivo creado a mitad de semana arranca desde hoy y **no** rellena
- * los días ya pasados, que si no contarían como cumplidos de entrada (#96).
+ * `notBefore` es el instante de pared actual (`AAAA-MM-DDTHH:MM`, en la zona de la
+ * agenda). No se agenda ningún bloque que **ya haya terminado** en ese momento:
+ * así un objetivo creado a mitad de semana no rellena los días pasados, y uno
+ * creado pasada la hora de la ventana no agenda el bloque de hoy, que si no
+ * contaría como cumplido apenas se crea (#96). Un bloque en curso (empezó pero no
+ * terminó) sí se agenda: no cuenta como hecho hasta que pase.
  *
  * Devuelve los bloques listos para `putEvent`, cada uno marcado con
  * `X-VASAK-GOAL:<goalId>`.
@@ -192,14 +195,10 @@ export function buildGoalBlocks(
 	const [fromHour, toHour] = spec.hours;
 	for (let offset = 0; offset < 7 && blocks.length < spec.perPeriod; offset++) {
 		const day = addDays(weekStartDate, offset);
-		if (day < notBefore) {
-			continue;
-		}
 		if (!spec.days.includes(weekdayOf(day))) {
 			continue;
 		}
 		const startWall = `${day}T${wallTime(fromHour, 0)}`;
-		const start = dateTimeToIcal(startWall, zone);
 		// El bloque no se pasa del horario elegido (`hours[1]`) ni de la medianoche:
 		// una duración más larga que la ventana se recorta a su fin, no la desborda.
 		const endMinutes = Math.min(fromHour * 60 + spec.blockMinutes, toHour * 60);
@@ -207,6 +206,11 @@ export function buildGoalBlocks(
 			endMinutes >= MAX_BLOCK_MINUTES
 				? `${day}T23:59`
 				: `${day}T${wallTime(Math.floor(endMinutes / 60), endMinutes % 60)}`;
+		// Ya terminó antes de ahora (día pasado, u hora pasada de hoy): no se agenda.
+		if (endWall <= notBefore) {
+			continue;
+		}
+		const start = dateTimeToIcal(startWall, zone);
 		const end = dateTimeToIcal(endWall, zone);
 		if (!start || !end) {
 			continue;
