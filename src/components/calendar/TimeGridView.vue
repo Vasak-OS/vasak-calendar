@@ -33,8 +33,6 @@ import {
 	datedTasksOf,
 	draggedTaskMinute,
 	isTaskSlotDraggable,
-	type LanedMarker,
-	laneTaskMarkers,
 	taskDueMinutes,
 	taskSlotPicker,
 } from '@/tools/task-grid';
@@ -43,12 +41,13 @@ import {
 	type DragMode,
 	draggedValues,
 	dragRange,
+	eventRangeOn,
 	isDraggableOn,
 	MINUTES_PER_DAY,
 	type MinuteRange,
 	minutesOfDay,
 	type PlacedEvent,
-	placeEvents,
+	packLanes,
 } from '@/tools/time-grid';
 import type { DayRangeProps } from '@/tools/views';
 import { civilDe, claveCivil } from '@/tools/zona';
@@ -114,29 +113,61 @@ interface TaskMarker {
 	minute: number;
 }
 
-/** Cada día con sus bloques ubicados, su franja de todo el día y sus tareas. */
+/** El marcador de una tarea ya ubicado en una sub-columna, al lado de los eventos. */
+interface PlacedTask extends TaskMarker {
+	/** La sub-columna que comparte con los eventos de esa hora, desde 0. */
+	column: number;
+	/** En cuántas sub-columnas se reparte su grupo: el ancho es `1 / columns`. */
+	columns: number;
+}
+
+/** Lo que se pisa en la grilla: un evento (un tramo) o el marcador de una tarea (un punto). */
+type Cell = { event: CalendarEvent } | { marker: TaskMarker };
+
+/** Cada día con sus bloques y marcadores ubicados juntos, su franja de todo el día y sus tareas. */
 const columnsData = computed(() =>
 	props.days.map((day) => {
 		const events = props.eventsOf(day.clave);
 		const tasks = props.tasks ? datedTasksOf(props.tasks, day.clave, props.zone) : [];
-		const markers: TaskMarker[] = [];
+		const minGap = MIN_BLOCK_PX / PX_PER_MINUTE;
 		const allDayTasks: Task[] = [];
+		const cells: { item: Cell; startMin: number; endMin: number }[] = [];
+		for (const event of events) {
+			const range = eventRangeOn(event, day.clave, props.zone, minGap);
+			if (range) cells.push({ item: { event }, ...range });
+		}
 		for (const task of tasks) {
 			const minute = taskDueMinutes(task, props.zone);
 			if (minute === null) {
 				allDayTasks.push(task);
 			} else {
-				markers.push({ task, minute });
+				// Un marcador es un punto; se le da el alto mínimo para repartirlo en
+				// una sub-columna junto a los eventos de esa hora y que no se tapen.
+				cells.push({
+					item: { marker: { task, minute } },
+					startMin: minute,
+					endMin: Math.min(minute + minGap, MINUTES_PER_DAY),
+				});
 			}
 		}
-		return {
-			day,
-			allDay: allDayOf(events, day.clave, props.zone),
-			allDayTasks,
-			// Repartidos en sub-columnas: dos tareas a la misma hora no se tapan.
-			markers: laneTaskMarkers(markers, MIN_BLOCK_PX / PX_PER_MINUTE),
-			placed: placeEvents(events, day.clave, props.zone, MIN_BLOCK_PX / PX_PER_MINUTE),
-		};
+		// Eventos y marcadores se reparten en las MISMAS sub-columnas: una tarea y
+		// un evento a la misma hora caen lado a lado, no uno sobre el control del otro.
+		const placed: PlacedEvent[] = [];
+		const markers: PlacedTask[] = [];
+		for (const l of packLanes(cells)) {
+			if ('event' in l.item) {
+				placed.push({
+					event: l.item.event,
+					startMin: l.startMin,
+					endMin: l.endMin,
+					column: l.column,
+					columns: l.columns,
+				});
+			} else {
+				markers.push({ ...l.item.marker, column: l.column, columns: l.columns });
+			}
+		}
+		return { day, allDay: allDayOf(events, day.clave, props.zone), allDayTasks, markers, placed };
 	})
 );
 
@@ -275,11 +306,11 @@ const taskDescriptionOf = (task: Task) => taskAccessibleDescription(task, t, tim
  * Dónde va el marcador: un punto a su minuto, no un bloque; con un piso tocable,
  * y en su sub-columna cuando comparte la hora con otra tarea.
  */
-const markerStyle = (m: LanedMarker<TaskMarker>) => ({
-	top: `${m.item.minute * PX_PER_MINUTE}px`,
+const markerStyle = (m: PlacedTask) => ({
+	top: `${m.minute * PX_PER_MINUTE}px`,
 	minHeight: `${MIN_BLOCK_PX}px`,
-	left: `${(m.lane / m.lanes) * 100}%`,
-	width: `${100 / m.lanes}%`,
+	left: `${(m.column / m.columns) * 100}%`,
+	width: `${100 / m.columns}%`,
 });
 
 /** El arrastre de un marcador de tarea: a qué minuto y a qué columna va. */
@@ -529,29 +560,29 @@ const gutter = { scrollbarGutter: 'stable' };
                      se emite `taskChange` con el vencimiento nuevo. -->
                 <div
                   v-for="m in markers"
-                  :key="`task-${m.item.task.task_id}`"
+                  :key="`task-${m.task.task_id}`"
                   class="absolute flex min-w-0 items-center gap-1 overflow-hidden rounded-corner-xs border border-ui-line border-dashed bg-ui-surface px-1 text-tx-muted text-xs"
                   :class="[
-                    taskDraggable(m.item.task) ? 'cursor-move touch-none' : 'cursor-not-allowed',
-                    taskDrag?.moved && taskDrag.m === m.item ? 'opacity-40' : '',
+                    taskDraggable(m.task) ? 'cursor-move touch-none' : 'cursor-not-allowed',
+                    taskDrag?.moved && taskDrag.m === m ? 'opacity-40' : '',
                   ]"
                   :style="markerStyle(m)"
-                  :title="taskDescriptionOf(m.item.task)"
+                  :title="taskDescriptionOf(m.task)"
                   data-testid="task-marker"
-                  @pointerdown="startTaskDrag($event, m.item, day.clave)"
+                  @pointerdown="startTaskDrag($event, m, day.clave)"
                   @pointermove="moveTaskDrag"
                   @pointerup="endTaskDrag(true)"
                   @pointercancel="endTaskDrag(false)">
                   <!-- El nombre accesible va en texto oculto, no en `aria-label`:
                        un `div` tiene rol genérico y no se nombra con `aria-label`;
                        los lectores de pantalla lo leen del texto, como en el mes. -->
-                  <span class="sr-only">{{ taskDescriptionOf(m.item.task) }}</span>
+                  <span class="sr-only">{{ taskDescriptionOf(m.task) }}</span>
                   <ThemeIcon name="object-select" type="symbol" :size="12" alt="" />
-                  <span class="shrink-0 tabular-nums" aria-hidden="true">{{ taskTimeOf(m.item.task) }}</span>
-                  <span class="truncate" :class="{ 'line-through': m.item.task.done }" aria-hidden="true">
-                    {{ taskTitleOf(m.item.task) }}
+                  <span class="shrink-0 tabular-nums" aria-hidden="true">{{ taskTimeOf(m.task) }}</span>
+                  <span class="truncate" :class="{ 'line-through': m.task.done }" aria-hidden="true">
+                    {{ taskTitleOf(m.task) }}
                   </span>
-                  <SyncBadge :event="m.item.task" compact />
+                  <SyncBadge :event="m.task" compact />
                 </div>
                 <!-- La vista previa del marcador al arrastrarlo, al minuto donde cae. -->
                 <div

@@ -118,49 +118,6 @@ export function draggedTaskMinute(minute: number, deltaMin: number): number {
 	);
 }
 
-/** Un marcador ubicado en una sub-columna, para repartir los que caen a la misma hora. */
-export interface LanedMarker<T> {
-	item: T;
-	/** La sub-columna, desde 0. */
-	lane: number;
-	/** En cuántas sub-columnas se reparte su grupo: el ancho es `1 / lanes`. */
-	lanes: number;
-}
-
-/**
- * Reparte en sub-columnas lado a lado los marcadores de tarea que caen a la
- * misma hora (a menos de `minGapMin` minutos), como `placeEvents` con los
- * eventos: dos tareas que vencen a las 10:00 no se tapan ni se roban el puntero.
- * Conserva el orden de entrada dentro de cada sub-columna.
- */
-export function laneTaskMarkers<T extends { minute: number }>(
-	markers: T[],
-	minGapMin: number
-): LanedMarker<T>[] {
-	const items = markers
-		.map((item) => ({ item, lane: 0, lanes: 1 }))
-		.sort((a, b) => a.item.minute - b.item.minute);
-
-	let group: LanedMarker<T>[] = [];
-	let groupEnd = -Infinity;
-	const closeGroup = () => {
-		const lanes = group.reduce((max, it) => Math.max(max, it.lane + 1), 1);
-		for (const it of group) it.lanes = lanes;
-		group = [];
-	};
-
-	for (const it of items) {
-		if (group.length > 0 && it.item.minute >= groupEnd) closeGroup();
-		let lane = 0;
-		while (group.some((g) => g.lane === lane && g.item.minute + minGapMin > it.item.minute)) lane++;
-		it.lane = lane;
-		group.push(it);
-		groupEnd = Math.max(groupEnd, it.item.minute + minGapMin);
-	}
-	closeGroup();
-	return items;
-}
-
 /**
  * El parche **conservador** de reservarle o moverle el rato a una tarea: sólo
  * `{ id, due }`, lo demás no se toca (ver `put_task` en `store.rs` y `TaskPatch`
