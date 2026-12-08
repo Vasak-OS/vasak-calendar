@@ -39,6 +39,8 @@ function enUnAmbito<T>(uso: (cal: ReturnType<typeof useCalendario>) => Promise<T
 	return uso(cal).finally(() => scope.stop());
 }
 
+const escritos = () => invocations.filter((i) => i.command === 'put_event');
+
 /** Lo último que se le pidió a un comando. */
 function ultimaLlamada(comando: string): unknown {
 	const suyas = invocations.filter((i) => i.command === comando);
@@ -226,6 +228,80 @@ describe('borrar', () => {
 			expect(fallo).toBe('sin conexión');
 			// Se restauró: no se perdió.
 			expect(cal.eventos.value.map((e) => e.uid)).toEqual(['google/42']);
+		});
+	});
+});
+
+describe('objetivos: marcar hecho y reubicar (Fase 3)', () => {
+	const bloque = (id: number, etag: string | null = 'e1'): CalendarEvent => ({
+		...evento(`google/${id}`),
+		etag,
+	});
+	const fecha = (value: string) => ({ value, tzid: null, all_day: false }) as never;
+
+	beforeEach(() => {
+		setAnswer('listar_cuentas', []);
+		setAnswer('store_events', { available: true, calendarios: [], eventos: [], fallos: [] });
+	});
+
+	test('markGoalBlockDone llama put_event con el ETag y la marca en el x_prop', async () => {
+		await enUnAmbito(async (cal) => {
+			expect(await cal.markGoalBlockDone(bloque(7), true)).toBeNull();
+			expect(ultimaLlamada('put_event')).toEqual({
+				accountId: 'google',
+				calendarId: '1',
+				payload: JSON.stringify({ id: 7, x_props: { 'X-VASAK-GOAL-DONE': 'true' } }),
+				ifMatch: 'e1',
+			});
+		});
+	});
+
+	test('markGoalBlockDone no escribe sin ETag', async () => {
+		await enUnAmbito(async (cal) => {
+			expect(await cal.markGoalBlockDone(bloque(7, null), true)).toBe('editor.noSePuede');
+			expect(escritos()).toHaveLength(0);
+		});
+	});
+
+	test('relocateGoalBlocks escribe todos los movimientos y relee una sola vez', async () => {
+		await enUnAmbito(async (cal) => {
+			const moves = [1, 2].map((id) => ({
+				event: bloque(id, `e${id}`),
+				start: fecha('20261209T180000Z'),
+				end: fecha('20261209T190000Z'),
+			}));
+			expect(await cal.relocateGoalBlocks(moves)).toBeNull();
+			const puts = escritos();
+			expect(puts.map((p) => (p.args as { ifMatch: string }).ifMatch)).toEqual(['e1', 'e2']);
+			expect(JSON.parse((puts[0].args as { payload: string }).payload)).toEqual({
+				id: 1,
+				start: moves[0].start,
+				end: moves[0].end,
+			});
+			expect(invocations.filter((i) => i.command === 'store_events')).toHaveLength(1);
+			expect(cal.relocando.value).toBe(false);
+		});
+	});
+
+	test('relocando está arriba mientras escribe y baja al terminar', async () => {
+		await enUnAmbito(async (cal) => {
+			const move = { event: bloque(1), start: fecha('a'), end: fecha('b') };
+			const vistos: boolean[] = [];
+			const hecho = cal.relocateGoalBlocks([move]);
+			vistos.push(cal.relocando.value);
+			await hecho;
+			vistos.push(cal.relocando.value);
+			expect(vistos).toEqual([true, false]);
+		});
+	});
+
+	test('un fallo corta el barrido, se devuelve y relocando baja', async () => {
+		setFailure('put_event', 'conflicto');
+		await enUnAmbito(async (cal) => {
+			const moves = [1, 2].map((id) => ({ event: bloque(id), start: fecha('a'), end: fecha('b') }));
+			expect(await cal.relocateGoalBlocks(moves)).toContain('conflicto');
+			expect(escritos()).toHaveLength(1);
+			expect(cal.relocando.value).toBe(false);
 		});
 	});
 });

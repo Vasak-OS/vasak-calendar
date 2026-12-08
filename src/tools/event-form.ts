@@ -77,6 +77,32 @@ export function buildRsvp(
 	return { accountId: calendar.accountId, calendarId: calendar.localId, patch: { id, partstat } };
 }
 
+/**
+ * Parche conservador para marcar —o desmarcar— hecho un bloque de objetivo
+ * (`vasak-calendar#10`, Fase 3): sólo `{ id, x_props: { 'X-VASAK-GOAL-DONE': … } }`,
+ * que el sync escribe en el bloque sin tocar su `X-VASAK-GOAL`. Desmarcar escribe
+ * `'false'` (no se borra la línea). `null` si el evento no tiene id local válido.
+ */
+export function buildGoalDone(
+	event: { uid: string; calendar: string },
+	done: boolean
+): {
+	accountId: string;
+	calendarId: string;
+	patch: { id: number; x_props: Record<string, string> };
+} | null {
+	const calendar = splitGlobalId(event.calendar);
+	const id = Number(splitGlobalId(event.uid)?.localId);
+	if (!calendar || !Number.isInteger(id) || id <= 0) {
+		return null;
+	}
+	return {
+		accountId: calendar.accountId,
+		calendarId: calendar.localId,
+		patch: { id, x_props: { 'X-VASAK-GOAL-DONE': done ? 'true' : 'false' } },
+	};
+}
+
 /** El parche armado y a dónde mandarlo, o la clave del aviso de lo que falta. */
 export type BuildResult =
 	| {

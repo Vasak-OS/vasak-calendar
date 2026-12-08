@@ -16,7 +16,9 @@ import {
 	goalBlocksOf,
 	goalProgress,
 	goalTemplateOf,
+	missedBlocks,
 	parseGoalSpec,
+	relocationPlan,
 	serializeGoalSpec,
 	weekKeys,
 	weekStartOf,
@@ -316,23 +318,99 @@ describe('goalBlocksInWeek', () => {
 });
 
 describe('goalProgress', () => {
+	const hecho = (end: string) => ({ ...ev('g', false, end), goal_done: true });
 	const bloques = [
-		ev('g', false, '2026-12-07T19:00:00Z'),
-		ev('g', false, '2026-12-08T19:00:00Z'),
+		hecho('2026-12-07T19:00:00Z'),
+		hecho('2026-12-08T19:00:00Z'),
 		ev('g', false, '2026-12-09T19:00:00Z'),
 	];
 
-	test('cuenta los bloques cuyo fin ya pasó', () => {
-		expect(goalProgress(bloques, 3, '2026-12-08T20:00:00Z')).toEqual({ done: 2, total: 3 });
-		expect(goalProgress(bloques, 3, '2026-12-01T00:00:00Z')).toEqual({ done: 0, total: 3 });
+	test('cuenta sólo los bloques marcados hechos', () => {
+		expect(goalProgress(bloques, 3)).toEqual({ done: 2, total: 3 });
 	});
 
-	test('un bloque que termina justo ahora cuenta como hecho', () => {
-		expect(goalProgress(bloques, 3, '2026-12-07T19:00:00Z').done).toBe(1);
+	test('un bloque pasado sin marcar no cuenta como hecho', () => {
+		const pasados = [ev('g', false, '2020-01-01T00:00:00Z'), ev('g', false, '2020-01-02T00:00:00Z')];
+		expect(goalProgress(pasados, 2)).toEqual({ done: 0, total: 2 });
+	});
+
+	test('goal_done en false no cuenta', () => {
+		expect(goalProgress([{ ...ev('g', false), goal_done: false }], 1).done).toBe(0);
 	});
 
 	test('no se desborda de la meta', () => {
-		expect(goalProgress(bloques, 2, '2026-12-31T00:00:00Z')).toEqual({ done: 2, total: 2 });
+		expect(goalProgress(bloques, 1)).toEqual({ done: 1, total: 1 });
+	});
+});
+
+describe('missedBlocks', () => {
+	const ahora = '2026-12-08T20:00:00Z';
+	const pasadoSinMarcar = ev('g', false, '2026-12-07T19:00:00Z');
+	const pasadoHecho = { ...ev('g', false, '2026-12-07T19:00:00Z'), goal_done: true };
+	const enCurso = ev('g', false, '2026-12-08T21:00:00Z');
+	const futuro = ev('g', false, '2026-12-10T19:00:00Z');
+
+	test('un bloque pasado y sin marcar es perdido', () => {
+		expect(missedBlocks([pasadoSinMarcar], ahora)).toEqual([pasadoSinMarcar]);
+	});
+
+	test('uno en curso, uno futuro y uno hecho no son perdidos', () => {
+		expect(missedBlocks([enCurso, futuro, pasadoHecho], ahora)).toEqual([]);
+	});
+
+	test('uno que termina justo ahora ya es perdido', () => {
+		expect(missedBlocks([ev('g', false, ahora)], ahora)).toHaveLength(1);
+	});
+});
+
+describe('relocationPlan (Fase 3)', () => {
+	// Semana del lunes 7; hoy es miércoles 9 a mediodía: quedan miércoles a viernes.
+	const SEMANA = '2026-12-07';
+	const AHORA = '2026-12-09T12:00';
+	const bloque = (end: string) => ({ ...ev('g', false, end), uid: `a/${end}` });
+	const lun = bloque('2026-12-07T19:00:00Z');
+	const mar = bloque('2026-12-08T19:00:00Z');
+	const plan = (perdidos: CalendarEvent[], events: CalendarEvent[] = []) =>
+		relocationPlan(SPEC, perdidos, events, SEMANA, 'UTC', AHORA);
+
+	test('mueve un perdido al primer hueco futuro de la semana', () => {
+		const [m] = plan([lun]);
+		expect(m.event).toBe(lun);
+		expect(m.start.value).toBe('20261209T180000Z');
+		expect(m.end.value).toBe('20261209T190000Z');
+	});
+
+	test('no pisa lo que ya está en la agenda', () => {
+		const ocupado = { ...ev(null, false, '2026-12-09T19:00:00Z'), start: '2026-12-09T18:00:00Z' };
+		const [m] = plan([lun], [ocupado]);
+		expect(m.start.value).toBe('20261209T190000Z');
+	});
+
+	test('dos perdidos no caen en el mismo hueco', () => {
+		const [a, b] = plan([lun, mar]);
+		expect(a.start.value).toBe('20261209T180000Z');
+		expect(b.start.value).toBe('20261210T180000Z');
+	});
+
+	test('si no quedan huecos, los que sobran se dejan donde están', () => {
+		const cuatro = [lun, mar, bloque('x1'), bloque('x2')];
+		expect(plan(cuatro)).toHaveLength(3); // miércoles, jueves y viernes
+		// Sin días libres a partir de ahora (sábado), no se mueve ninguno.
+		expect(relocationPlan(SPEC, [lun], [], SEMANA, 'UTC', '2026-12-12T12:00')).toEqual([]);
+	});
+
+	test('es idempotente: aplicado el plan, no hay nada más que mover', () => {
+		const ahoraIso = '2026-12-09T12:00:00Z';
+		const movidos = plan([lun, mar]).map((m) => ({
+			...m.event,
+			start: m.start.value,
+			end: m.end.value,
+		}));
+		// El destino cae en el futuro: ya no son perdidos.
+		const isoDe = (v: string) => `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}T${v.slice(9, 11)}:${v.slice(11, 13)}:00Z`;
+		const aplicados = movidos.map((m) => ({ ...m, start: isoDe(m.start), end: isoDe(m.end) }));
+		expect(missedBlocks(aplicados, ahoraIso)).toEqual([]);
+		expect(plan(missedBlocks(aplicados, ahoraIso), aplicados)).toEqual([]);
 	});
 });
 

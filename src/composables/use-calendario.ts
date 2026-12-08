@@ -22,12 +22,13 @@ import {
 	saveHiddenCategories,
 	toggleCategory,
 } from '@/tools/event-categories';
-import { splitGlobalId } from '@/tools/event-form';
+import { buildGoalDone, splitGlobalId } from '@/tools/event-form';
 import {
 	buildGoalBlocks,
 	buildGoalTemplate,
 	type GoalSpec,
 	newGoalId,
+	type Relocation,
 	weekStartOf,
 } from '@/tools/goals';
 import { type CalendarEvent, eventsByDay, primeroDelMes, rangoDe } from '@/tools/mes';
@@ -522,6 +523,62 @@ export function useCalendario() {
 		}
 	}
 
+	/** Marca —o desmarca— hecho un bloque de objetivo; devuelve el fallo o `null`. */
+	async function markGoalBlockDone(event: CalendarEvent, done: boolean): Promise<string | null> {
+		const built = buildGoalDone(event, done);
+		if (!built || !event.etag) {
+			return 'editor.noSePuede';
+		}
+		return writeEvent(built.accountId, built.calendarId, built.patch, event.etag);
+	}
+
+	/**
+	 * Verdadero mientras un barrido de reubicación escribe y relee: la relectura
+	 * que dispara el propio barrido no tiene que volver a barrer (sin esto, hay
+	 * bucle de escritura).
+	 */
+	const relocando = ref(false);
+
+	/**
+	 * Aplica las reubicaciones de bloques perdidos (`vasak-calendar#10`, Fase 3) por
+	 * el mismo camino que un arrastre —`put_event { id, start, end }` con el ETag del
+	 * bloque; no toca `x_props`, así que `X-VASAK-GOAL` se conserva— y relee **una
+	 * sola vez** al final. Sin ETag un bloque no se puede mover: se saltea. Un fallo
+	 * corta el barrido (se relee igual) y se devuelve para mostrarlo.
+	 */
+	async function relocateGoalBlocks(moves: Relocation[]): Promise<string | null> {
+		const todo = moves.filter((m) => m.event.etag);
+		if (!todo.length || relocando.value) {
+			return null;
+		}
+		relocando.value = true;
+		let fallo: string | null = null;
+		try {
+			for (const m of todo) {
+				const calendar = splitGlobalId(m.event.calendar);
+				const id = Number(splitGlobalId(m.event.uid)?.localId);
+				if (!calendar || !Number.isInteger(id) || id <= 0) continue;
+				try {
+					await invoke('put_event', {
+						accountId: calendar.accountId,
+						calendarId: calendar.localId,
+						payload: JSON.stringify({ id, start: m.start, end: m.end }),
+						ifMatch: m.event.etag,
+					});
+				} catch (e) {
+					if (isStorePermissionDenied(e)) sinPermiso.value = true;
+					console.error('no se pudo reubicar el bloque', e);
+					fallo = String(e);
+					break;
+				}
+			}
+			await cargar();
+		} finally {
+			relocando.value = false;
+		}
+		return fallo;
+	}
+
 	/**
 	 * Crea un objetivo (`vasak-calendar#10`, Fase 1): escribe el evento plantilla
 	 * con su definición (`X-VASAK-GOAL` + `X-VASAK-GOAL-SPEC`) y los bloques de la
@@ -910,6 +967,9 @@ export function useCalendario() {
 		refresh,
 		focusDay,
 		writeEvent,
+		markGoalBlockDone,
+		relocateGoalBlocks,
+		relocando,
 		createGoal,
 		setCalendarColor,
 		deleteEvent,

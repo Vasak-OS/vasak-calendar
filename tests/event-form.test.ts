@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
 	buildCreate,
 	buildEdit,
+	buildGoalDone,
 	type EventFormState,
 	parseCategories,
 	splitGlobalId,
@@ -242,5 +243,27 @@ describe('buildEdit', () => {
 		expect(
 			buildEdit(form({ start: '2026-09-15T10:00', end: '2026-09-15T09:00' }), MADRID, 'google/42')
 		).toEqual({ ok: false, error: 'editor.rangoInvalido' });
+	});
+});
+
+describe('buildGoalDone', () => {
+	const e = { uid: 'google/42', calendar: 'google/1' };
+
+	test('marcar hecho escribe X-VASAK-GOAL-DONE en true sin tocar nada más', () => {
+		expect(buildGoalDone(e, true)).toEqual({
+			accountId: 'google',
+			calendarId: '1',
+			patch: { id: 42, x_props: { 'X-VASAK-GOAL-DONE': 'true' } },
+		});
+	});
+
+	test('desmarcar escribe false, no borra la propiedad', () => {
+		expect(buildGoalDone(e, false)?.patch.x_props).toEqual({ 'X-VASAK-GOAL-DONE': 'false' });
+	});
+
+	test('sin id local válido no arma nada', () => {
+		expect(buildGoalDone({ uid: 'google/abc', calendar: 'google/1' }, true)).toBeNull();
+		expect(buildGoalDone({ uid: 'sin-barra', calendar: 'google/1' }, true)).toBeNull();
+		expect(buildGoalDone({ uid: 'google/42', calendar: 'roto' }, true)).toBeNull();
 	});
 });
