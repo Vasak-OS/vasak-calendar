@@ -222,6 +222,8 @@ tareas:
     low: Low
 # The dialog to create a recurring goal and the progress strip (#10, Phase 1).
 objetivo:
+  marcarHecho: Mark done
+  deshacer: Undo done
   titulo: New goal
   nombre: Name
   nombrePlaceholder: Read, run, meditate…

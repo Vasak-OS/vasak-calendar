@@ -167,6 +167,83 @@ function wallTime(hour: number, minute: number): string {
 	return `${String(h).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
+/** Un hueco de un día: el `AAAA-MM-DD` y el minuto de pared en que empieza. */
+interface WeekSlot {
+	day: string;
+	slot: number;
+}
+
+/**
+ * Un hueco de pared (`slot`, minuto desde medianoche) de un día como par de fechas
+ * de iCalendar listas para `putEvent`, o `null` si no se puede armar. La hora 24
+ * (medianoche) se escribe `23:59`, igual que el resto del calendario; `firstFreeSlot`
+ * garantiza que `slot + blockMinutes` no pasa de la ventana. Es la base común de
+ * colocar un bloque nuevo y de reubicar uno perdido.
+ */
+function slotToIcal(
+	day: string,
+	slot: number,
+	blockMinutes: number,
+	zone: string
+): { start: IcalDate; end: IcalDate } | null {
+	const startWall = `${day}T${wallTime(Math.floor(slot / 60), slot % 60)}`;
+	const endMinute = slot + blockMinutes;
+	const endWall =
+		endMinute >= MAX_BLOCK_MINUTES
+			? `${day}T23:59`
+			: `${day}T${wallTime(Math.floor(endMinute / 60), endMinute % 60)}`;
+	const start = dateTimeToIcal(startWall, zone);
+	const end = dateTimeToIcal(endWall, zone);
+	if (!start || !end) {
+		return null;
+	}
+	return { start, end };
+}
+
+/**
+ * Los huecos libres de la semana, **uno por día aceptable con lugar**, en orden de
+ * día: el primer hueco de cada día dentro del horario `[hours[0], hours[1])` donde
+ * entra un bloque de `blockMinutes`, esquivando `events` como ocupación (ver
+ * `free-busy.ts`). Un día pasado se saltea; en el día de hoy el hueco se busca a
+ * partir de `notBefore` (`AAAA-MM-DDTHH:MM`), no antes. Es la base común de
+ * [`buildGoalBlocks`] (toma los primeros `perPeriod`) y de [`relocationPlan`]
+ * (reubica a los que quedan).
+ */
+function freeWeekSlots(
+	spec: GoalSpec,
+	events: CalendarEvent[],
+	weekStartDate: string,
+	zone: string,
+	notBefore: string
+): WeekSlot[] {
+	const slots: WeekSlot[] = [];
+	const [fromHour, toHour] = spec.hours;
+	const windowFrom = fromHour * 60;
+	const windowTo = toHour * 60;
+	const nowDay = notBefore.slice(0, 10);
+	const nowMinute = Number(notBefore.slice(11, 13)) * 60 + Number(notBefore.slice(14, 16));
+	for (let offset = 0; offset < 7; offset++) {
+		const day = addDays(weekStartDate, offset);
+		if (!spec.days.includes(weekdayOf(day))) {
+			continue;
+		}
+		if (day < nowDay) {
+			continue;
+		}
+		const earliest = day === nowDay ? Math.max(windowFrom, nowMinute) : windowFrom;
+		const slot = firstFreeSlot(
+			busyMinutesOnDay(events, day, zone),
+			earliest,
+			windowTo,
+			spec.blockMinutes
+		);
+		if (slot !== null) {
+			slots.push({ day, slot });
+		}
+	}
+	return slots;
+}
+
 /**
  * Coloca los bloques del objetivo para la semana que empieza en `weekStartDate`
  * (`AAAA-MM-DD`). **Esquiva lo que ya está en la agenda** (Fase 2): en cada día
@@ -195,41 +272,20 @@ export function buildGoalBlocks(
 	events: CalendarEvent[]
 ): GoalBlock[] {
 	const blocks: GoalBlock[] = [];
-	const [fromHour, toHour] = spec.hours;
-	const windowFrom = fromHour * 60;
-	const windowTo = toHour * 60;
-	const nowDay = notBefore.slice(0, 10);
-	const nowMinute = Number(notBefore.slice(11, 13)) * 60 + Number(notBefore.slice(14, 16));
-	for (let offset = 0; offset < 7 && blocks.length < spec.perPeriod; offset++) {
-		const day = addDays(weekStartDate, offset);
-		if (!spec.days.includes(weekdayOf(day))) {
+	for (const { day, slot } of freeWeekSlots(spec, events, weekStartDate, zone, notBefore)) {
+		if (blocks.length >= spec.perPeriod) {
+			break;
+		}
+		const ical = slotToIcal(day, slot, spec.blockMinutes, zone);
+		if (!ical) {
 			continue;
 		}
-		// Día pasado: no se agenda. En el día de hoy el hueco arranca en «ahora», no
-		// antes, para no proponer una hora ya ida.
-		if (day < nowDay) {
-			continue;
-		}
-		const earliest = day === nowDay ? Math.max(windowFrom, nowMinute) : windowFrom;
-		const busy = busyMinutesOnDay(events, day, zone);
-		const slot = firstFreeSlot(busy, earliest, windowTo, spec.blockMinutes);
-		if (slot === null) {
-			continue; // no entra un bloque hoy sin pisar nada: se saltea el día
-		}
-		const startWall = `${day}T${wallTime(Math.floor(slot / 60), slot % 60)}`;
-		// `firstFreeSlot` garantiza `slot + blockMinutes <= windowTo <= 1440`; la hora
-		// 24 (medianoche) se escribe 23:59, igual que el resto del calendario.
-		const endMinute = slot + spec.blockMinutes;
-		const endWall =
-			endMinute >= MAX_BLOCK_MINUTES
-				? `${day}T23:59`
-				: `${day}T${wallTime(Math.floor(endMinute / 60), endMinute % 60)}`;
-		const start = dateTimeToIcal(startWall, zone);
-		const end = dateTimeToIcal(endWall, zone);
-		if (!start || !end) {
-			continue;
-		}
-		blocks.push({ summary: name, start, end, x_props: { [GOAL_PROP]: goalId } });
+		blocks.push({
+			summary: name,
+			start: ical.start,
+			end: ical.end,
+			x_props: { [GOAL_PROP]: goalId },
+		});
 	}
 	return blocks;
 }
@@ -295,7 +351,7 @@ export function goalTemplateOf(events: CalendarEvent[], goalId: string): Calenda
 	return events.find((e) => e.goal === goalId && e.all_day);
 }
 
-/** El progreso del objetivo: cuántos bloques ya pasaron, sobre la meta. */
+/** El progreso del objetivo: cuántos bloques se cumplieron, sobre la meta. */
 export interface GoalProgress {
 	done: number;
 	total: number;
@@ -303,12 +359,69 @@ export interface GoalProgress {
 
 /**
  * El progreso de un objetivo esta semana: `total` es la meta (`perPeriod`) y
- * `done` cuántos de sus bloques ya ocurrieron (su fin es anterior a `nowIso`).
- * En la Fase 1 «hecho» es «ya pasó»: sin una marca de completado todavía, lo que
- * cuenta es cuántos bloques de la semana quedaron atrás. `done` nunca pasa a
- * `total`, así que «3 de 3» no se desborda aunque haya bloques de más.
+ * `done` cuántos de sus bloques están **marcados hechos** (`goal_done`). En la
+ * Fase 3 «hecho» es la marca de la persona, no «ya pasó» como en la Fase 1: un
+ * bloque que pasó sin marcar no cuenta (y la reubicación lo mueve, ver
+ * [`missedBlocks`]). `done` nunca pasa a `total`, así que «3 de 3» no se desborda
+ * aunque haya bloques de más.
  */
-export function goalProgress(blocks: CalendarEvent[], total: number, nowIso: string): GoalProgress {
-	const done = blocks.filter((b) => b.end <= nowIso).length;
+export function goalProgress(blocks: CalendarEvent[], total: number): GoalProgress {
+	const done = blocks.filter((b) => b.goal_done === true).length;
 	return { done: Math.min(done, total), total };
+}
+
+/**
+ * Los bloques **perdidos** de un objetivo: los que ya terminaron (`end <= nowIso`)
+ * y no están marcados hechos. Son los que la reubicación intenta mover a un hueco
+ * de lo que queda de la semana. Un bloque en curso (empezó pero no terminó) no es
+ * perdido todavía; uno marcado hecho tampoco, aunque haya pasado.
+ */
+export function missedBlocks(blocks: CalendarEvent[], nowIso: string): CalendarEvent[] {
+	return blocks.filter((b) => b.end <= nowIso && b.goal_done !== true);
+}
+
+/** Una reubicación: el bloque a mover y las fechas nuevas para `putEvent`. */
+export interface Relocation {
+	event: CalendarEvent;
+	start: IcalDate;
+	end: IcalDate;
+}
+
+/**
+ * El plan de reubicación de los bloques perdidos: a cada uno le asigna el primer
+ * hueco libre que quede en la semana (uno por día, ver [`freeWeekSlots`]), sin
+ * pisar lo que ya está en `events` ni repetir un hueco entre dos perdidos. Si no
+ * quedan huecos para todos, los que sobran **se dejan donde están** (no se
+ * inventa lugar ni se descarta el bloque). `notBefore` es el instante de pared
+ * actual (`AAAA-MM-DDTHH:MM`): sólo se reubica hacia el futuro.
+ *
+ * Es idempotente: el destino siempre cae en el futuro, así que el bloque movido
+ * deja de ser perdido y la próxima pasada no lo vuelve a mover.
+ */
+export function relocationPlan(
+	spec: GoalSpec,
+	missed: CalendarEvent[],
+	events: CalendarEvent[],
+	weekStartDate: string,
+	zone: string,
+	notBefore: string
+): Relocation[] {
+	// Un hueco por día aceptable con lugar; cada perdido toma uno distinto (días
+	// distintos, así no colisionan entre sí).
+	const slots = freeWeekSlots(spec, events, weekStartDate, zone, notBefore);
+	const plan: Relocation[] = [];
+	let next = 0;
+	for (const event of missed) {
+		if (next >= slots.length) {
+			break; // no quedan huecos: los perdidos restantes se dejan donde están
+		}
+		const { day, slot } = slots[next];
+		next += 1;
+		const ical = slotToIcal(day, slot, spec.blockMinutes, zone);
+		if (!ical) {
+			continue;
+		}
+		plan.push({ event, start: ical.start, end: ical.end });
+	}
+	return plan;
 }

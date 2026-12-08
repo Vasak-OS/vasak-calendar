@@ -60,6 +60,8 @@ const props = defineProps<
 >();
 const emit = defineEmits<{
 	open: [event: CalendarEvent];
+	/** Un bloque de objetivo marcado o desmarcado hecho. */
+	goalDone: [event: CalendarEvent, done: boolean];
 	/** Un evento movido o estirado: valores de comienzo y fin como los del formulario. */
 	change: [value: { event: CalendarEvent; start: string; end: string | null }];
 	/** Una tarea a la que se le reservó o movió el rato: el nuevo vencimiento como el del formulario. */
@@ -512,6 +514,7 @@ const gutter = { scrollbarGutter: 'stable' };
                   :class="[
                     draggable(p, day.clave) ? 'cursor-move touch-none' : 'cursor-not-allowed',
                     drag?.moved && drag.p === p ? 'opacity-40' : '',
+                    p.event.goal && p.event.goal_done ? 'opacity-60' : '',
                   ]"
                   :style="blockStyle(p)"
                   :title="descriptionOf(p.event, day.clave)"
@@ -543,6 +546,30 @@ const gutter = { scrollbarGutter: 'stable' };
                     data-testid="resize-handle"
                     @pointerdown.stop="startDrag($event, p, day.clave, 'resize')"></span>
                 </button>
+                <!-- «Hecho» de un bloque de objetivo: hermano del bloque (un botón no
+                     va dentro de otro) sobre su misma caja, que no intercepta el
+                     puntero salvo en el control. Sin ETag, en pausa como el resto. -->
+                <div
+                  v-for="p in placed.filter((q) => q.event.goal)"
+                  :key="`done-${p.event.uid}-${p.event.start}`"
+                  class="pointer-events-none absolute z-10 flex items-start justify-end"
+                  :style="blockStyle(p)">
+                  <button
+                    type="button"
+                    class="pointer-events-auto flex h-8 w-8 shrink-0 items-center justify-center text-tx-main transition-colors duration-150 ease-in-out focus-visible:outline-2 focus-visible:outline-ui-focus enabled:hover:bg-ui-hover disabled:cursor-not-allowed disabled:opacity-50"
+                    :disabled="!p.event.etag"
+                    :aria-pressed="!!p.event.goal_done"
+                    :aria-label="p.event.goal_done ? t('objetivo.deshacer') : t('objetivo.marcarHecho')"
+                    :title="p.event.goal_done ? t('objetivo.deshacer') : t('objetivo.marcarHecho')"
+                    data-testid="goal-done"
+                    @click.stop="emit('goalDone', p.event, !p.event.goal_done)">
+                    <span
+                      class="flex h-4 w-4 items-center justify-center rounded-corner-full border"
+                      :class="p.event.goal_done ? 'border-primary bg-primary/30' : 'border-ui-line'">
+                      <ThemeIcon v-if="p.event.goal_done" name="object-select" type="symbol" :size="12" alt="" />
+                    </span>
+                  </button>
+                </div>
                 <!-- La vista previa del arrastre, con el mismo paso que se va a guardar. -->
                 <div
                   v-if="ghostOn(day.clave)"

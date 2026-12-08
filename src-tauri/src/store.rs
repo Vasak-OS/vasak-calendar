@@ -113,6 +113,11 @@ pub struct StoredOccurrence {
     /// por objetivo.
     #[serde(default)]
     pub goal: Option<String>,
+    /// Si el bloque está marcado hecho (`X-VASAK-GOAL-DONE`). Un almacén de antes
+    /// de v19 no lo manda y queda `false`: el bloque se ve igual, sólo que el
+    /// progreso no lo cuenta hecho y la reubicación lo trataría como pendiente.
+    #[serde(default)]
+    pub goal_done: bool,
     /// Si el evento es de una serie. Las versiones del almacén que no lo
     /// mandan lo dejan en `false`: se pierde el ícono, no el evento.
     #[serde(default)]
@@ -197,6 +202,7 @@ pub fn event_from(o: StoredOccurrence) -> EventInCalendar {
         event_color: o.event_color,
         categories: o.categories,
         goal: o.goal,
+        goal_done: o.goal_done,
         etag: o.etag,
         sync_state: o.sync_state,
     }
@@ -909,6 +915,7 @@ mod tests {
                 "etag",
                 "event_color",
                 "goal",
+                "goal_done",
                 "recurring",
                 "shown_once",
                 "start",

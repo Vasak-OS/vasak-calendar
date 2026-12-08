@@ -134,6 +134,12 @@ export interface CalendarEvent {
 	 */
 	goal?: string | null;
 	/**
+	 * Si el bloque está marcado hecho (`X-VASAK-GOAL-DONE`): el progreso lo cuenta y
+	 * la reubicación mira si un bloque pasado quedó sin hacer (Fase 3). Ausente o
+	 * `false` en un evento común y en lecturas de antes de la Fase 3.
+	 */
+	goal_done?: boolean;
+	/**
 	 * El ETag del evento, cuando el almacén lo entrega. Es lo que hace falta para
 	 * editar (`if_match`), así que mientras no esté el evento sólo se puede ver y
 	 * borrar: editar queda en pausa (ver `EventDialog.vue`). El camino de cada

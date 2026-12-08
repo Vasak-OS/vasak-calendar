@@ -47,6 +47,10 @@ pub struct EventInCalendar {
     /// bloques de un hábito y contar «2 de 3» (`vasak-calendar#10`). `None` en un
     /// evento común y en el camino de cada cuenta, que no lo lee.
     pub goal: Option<String>,
+    /// Si el bloque está marcado hecho (`X-VASAK-GOAL-DONE`): el progreso lo cuenta
+    /// y la reubicación mira si un bloque pasado quedó sin hacer (`vasak-calendar#10`,
+    /// Fase 3). `false` en un evento común y en el camino de cada cuenta.
+    pub goal_done: bool,
     /// El ETag del evento, para editarlo con precondición (`if_match`). Vacío
     /// cuando el evento no viene del almacén —el camino de cada cuenta lee del
     /// servidor directo, que no da uno que sirva de precondición al almacén— o
@@ -122,6 +126,7 @@ pub async fn account_events<R: tauri::Runtime>(
                         event_color: None,
                         categories: Vec::new(),
                         goal: None,
+                        goal_done: false,
                         // Leído del servidor directo: no hay ETag del almacén con
                         // que editar ni cola local que quede pendiente.
                         etag: String::new(),
@@ -393,6 +398,7 @@ mod tests {
             event_color: Some("#33AAFF".into()),
             categories: vec!["Trabajo".into()],
             goal: None,
+            goal_done: false,
             etag: String::new(),
             sync_state: "synced".into(),
         };

@@ -34,7 +34,10 @@ import {
 	goalBlocksInWeek,
 	goalProgress,
 	goalTemplateOf,
+	missedBlocks,
 	parseGoalSpec,
+	type Relocation,
+	relocationPlan,
 	weekKeys,
 	weekStartOf,
 } from '@/tools/goals';
@@ -73,6 +76,9 @@ const {
 	refresh,
 	focusDay,
 	writeEvent,
+	markGoalBlockDone,
+	relocateGoalBlocks,
+	relocando,
 	createGoal,
 	setCalendarColor,
 	deleteEvent,
@@ -272,7 +278,6 @@ watch(
 
 /** Cada objetivo con su nombre y su progreso de la semana («2 de 3»). */
 const goalsView = computed(() => {
-	const nowIso = new Date().toISOString();
 	const weekStart = weekStartOf(claveCivil(civilDe(new Date(), zona.value)));
 	// La tira cuenta la **semana en curso**. Sólo tiene sentido si esa semana
 	// entera está a la vista: si la grilla no cubre los siete días, sus bloques no
@@ -287,11 +292,59 @@ const goalsView = computed(() => {
 		if (!spec) continue;
 		const template = goalTemplateOf(eventos.value, id);
 		const blocks = goalBlocksInWeek(eventos.value, id, weekStart, zona.value);
-		const { done, total } = goalProgress(blocks, spec.perPeriod, nowIso);
+		const { done, total } = goalProgress(blocks, spec.perPeriod);
 		out.push({ id, name: template?.title ?? '', done, total });
 	}
 	return out;
 });
+
+/** La semana en curso y el instante de pared de ahora, en la zona de la agenda. */
+function weekNow() {
+	const ahora = civilDe(new Date(), zona.value);
+	const hoyCivil = claveCivil(ahora);
+	const hh = String(ahora.hora).padStart(2, '0');
+	const mm = String(ahora.minuto).padStart(2, '0');
+	return { weekStart: weekStartOf(hoyCivil), nowWall: `${hoyCivil}T${hh}:${mm}` };
+}
+
+/**
+ * Reubicación automática de los bloques perdidos (`#10`, Fase 3). Corre **después
+ * de cargar** (no en cada render) y sólo con la semana entera a la vista, porque si
+ * no sus bloques no están cargados. Guardas contra el bucle de escritura: el
+ * composable levanta `relocando` mientras escribe y relee (una sola vez), y
+ * `intentados` recuerda cada bloque ya probado, así que un fallo no se reintenta
+ * en cada relectura. Un bloque movido cae en el futuro y deja de ser perdido.
+ */
+const intentados = new Set<string>();
+async function relocateMissed() {
+	if (relocando.value || cargando.value) return;
+	const { weekStart, nowWall } = weekNow();
+	const aLaVista = new Set(dias.value.map((d) => d.clave));
+	if (weekKeys(weekStart).some((clave) => !aLaVista.has(clave))) return;
+	const nowIso = new Date().toISOString();
+	const moves: Relocation[] = [];
+	for (const id of goalIds.value) {
+		const spec = goalSpecs.value.get(id);
+		if (!spec) continue;
+		const blocks = goalBlocksInWeek(eventos.value, id, weekStart, zona.value);
+		const missed = missedBlocks(blocks, nowIso).filter(
+			(b) => b.etag && !intentados.has(`${b.uid}|${b.start}`)
+		);
+		for (const m of relocationPlan(spec, missed, eventos.value, weekStart, zona.value, nowWall)) {
+			intentados.add(`${m.event.uid}|${m.event.start}`);
+			moves.push(m);
+		}
+	}
+	const fallo = await relocateGoalBlocks(moves);
+	if (fallo) avisos.value = [...avisos.value, fallo];
+}
+watch([eventos, goalSpecs, cargando], relocateMissed);
+
+/** Marca o desmarca hecho un bloque de objetivo; un fallo va a los avisos. */
+async function onGoalDone(event: CalendarEvent, done: boolean) {
+	const fallo = await markGoalBlockDone(event, done);
+	if (fallo) avisos.value = [...avisos.value, fallo.startsWith('editor.') ? t(fallo) : fallo];
+}
 
 /** Contesta una invitación por el mismo camino que editar; devuelve el fallo o `null`. */
 async function onRespond(event: CalendarEvent, partstat: Partstat): Promise<string | null> {
@@ -736,6 +789,7 @@ onMounted(async () => {
                   :tasks="tareas"
                   @open="openEvent"
                   @change="onTimeChange"
+                  @goal-done="onGoalDone"
                   @task-change="onTaskChange" />
                 <ColumnsView
                   :class="NARROW_ONLY"

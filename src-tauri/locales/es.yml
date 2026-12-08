@@ -241,6 +241,8 @@ tareas:
     low: Baja
 # El diálogo de crear un objetivo recurrente y la tira de progreso (#10, Fase 1).
 objetivo:
+  marcarHecho: Marcar hecho
+  deshacer: Deshacer hecho
   titulo: Nuevo objetivo
   nombre: Nombre
   nombrePlaceholder: Leer, correr, meditar…
