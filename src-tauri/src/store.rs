@@ -108,6 +108,11 @@ pub struct StoredOccurrence {
     /// Las `CATEGORIES` del evento. Un almacén que no las manda las deja vacías.
     #[serde(default)]
     pub categories: Vec<String>,
+    /// El objetivo al que pertenece el bloque (`X-VASAK-GOAL`). Un almacén de
+    /// antes de v18 no lo manda y queda `None`: el evento se ve igual, sin agrupar
+    /// por objetivo.
+    #[serde(default)]
+    pub goal: Option<String>,
     /// Si el evento es de una serie. Las versiones del almacén que no lo
     /// mandan lo dejan en `false`: se pierde el ícono, no el evento.
     #[serde(default)]
@@ -191,6 +196,7 @@ pub fn event_from(o: StoredOccurrence) -> EventInCalendar {
         color: o.color,
         event_color: o.event_color,
         categories: o.categories,
+        goal: o.goal,
         etag: o.etag,
         sync_state: o.sync_state,
     }
@@ -902,6 +908,7 @@ mod tests {
                 "end",
                 "etag",
                 "event_color",
+                "goal",
                 "recurring",
                 "shown_once",
                 "start",

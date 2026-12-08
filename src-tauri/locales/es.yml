@@ -239,3 +239,29 @@ tareas:
     high: Alta
     medium: Media
     low: Baja
+# El diálogo de crear un objetivo recurrente y la tira de progreso (#10, Fase 1).
+objetivo:
+  titulo: Nuevo objetivo
+  nombre: Nombre
+  nombrePlaceholder: Leer, correr, meditar…
+  calendario: Calendario
+  vecesPorSemana: Veces por semana
+  duracion: Duración de cada vez
+  duracionNoEntra: La duración no entra en el horario elegido.
+  # {0} los minutos.
+  minutos: "{0} min"
+  desde: Desde
+  hasta: Hasta
+  dias: Días preferidos
+  dia:
+    lun: Lunes
+    mar: Martes
+    mie: Miércoles
+    jue: Jueves
+    vie: Viernes
+    sab: Sábado
+    dom: Domingo
+  crear: Crear objetivo
+  # {0} los bloques ya cumplidos, {1} la meta de la semana.
+  progreso: "{0} de {1}"
+  progresoTitulo: Objetivos de la semana

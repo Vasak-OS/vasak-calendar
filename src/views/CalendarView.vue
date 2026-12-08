@@ -2,6 +2,7 @@
 import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
 import {
 	ActionButton,
+	Badge,
 	EmptyState,
 	RevealTransition,
 	SegmentedControl,
@@ -10,11 +11,12 @@ import {
 	ThemeIcon,
 	type TransitionSide,
 } from '@vasakgroup/vue-libvasak';
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import AccountsPanel from '@/components/calendar/AccountsPanel.vue';
 import ColumnsView from '@/components/calendar/ColumnsView.vue';
 import ConflictDialog from '@/components/calendar/ConflictDialog.vue';
 import EventDialog from '@/components/calendar/EventDialog.vue';
+import GoalDialog from '@/components/calendar/GoalDialog.vue';
 import MonthAgenda from '@/components/calendar/MonthAgenda.vue';
 import MonthGrid from '@/components/calendar/MonthGrid.vue';
 import MonthNavigation from '@/components/calendar/MonthNavigation.vue';
@@ -22,17 +24,26 @@ import TasksView from '@/components/calendar/TasksView.vue';
 import TimeGridView from '@/components/calendar/TimeGridView.vue';
 import ViewSwitcher from '@/components/calendar/ViewSwitcher.vue';
 import YearView from '@/components/calendar/YearView.vue';
-import { useCalendario } from '@/composables/use-calendario';
+import { getEvent, useCalendario } from '@/composables/use-calendario';
 import { type Task, useTasks } from '@/composables/use-tasks';
 import WindowAppLayout from '@/layouts/WindowAppLayout.vue';
 import { type AppMode, isAppMode, savedMode, saveMode } from '@/tools/app-mode';
 import { buildRsvp, type Partstat } from '@/tools/event-form';
+import {
+	type GoalSpec,
+	goalBlocksInWeek,
+	goalProgress,
+	goalTemplateOf,
+	parseGoalSpec,
+	weekKeys,
+	weekStartOf,
+} from '@/tools/goals';
 import type { CalendarEvent } from '@/tools/mes';
 import { NARROW_ONLY, type Pane, paneClass, WIDE_ONLY } from '@/tools/narrow-layout';
 import { buildTaskDueChange } from '@/tools/task-grid';
 import { buildTimeChange } from '@/tools/time-grid';
 import { periodTitle } from '@/tools/views';
-import { civilDe } from '@/tools/zona';
+import { civilDe, claveCivil } from '@/tools/zona';
 
 const { t, locale } = useI18n();
 const {
@@ -56,11 +67,13 @@ const {
 	cargando,
 	avisos,
 	sinPermiso,
+	eventos,
 	eventsOf,
 	cargar,
 	refresh,
 	focusDay,
 	writeEvent,
+	createGoal,
 	setCalendarColor,
 	deleteEvent,
 	getConflict,
@@ -191,6 +204,94 @@ async function onSubmit(value: {
 		dialogBusy.value = false;
 	}
 }
+
+/**
+ * Los objetivos (`vasak-calendar#10`, Fase 1). `goalDialogOpen` abre el
+ * formulario; `goalSpecs` cachea la especificación de cada objetivo, que vive en
+ * el evento plantilla y se lee con `getEvent` una sola vez por objetivo.
+ */
+const goalDialogOpen = ref(false);
+const goalBusy = ref(false);
+const goalError = ref('');
+const goalSpecs = ref(new Map<string, GoalSpec | null>());
+
+/** Abre el formulario de crear un objetivo. */
+function openGoal() {
+	goalError.value = '';
+	goalDialogOpen.value = true;
+}
+
+/** Crea el objetivo con lo que armó el formulario; cierra si salió bien. */
+async function onGoalSubmit(value: { spec: GoalSpec; name: string; calendar: string }) {
+	goalBusy.value = true;
+	goalError.value = '';
+	try {
+		const fallo = await createGoal(value.spec, value.name, value.calendar);
+		if (fallo) {
+			goalError.value = fallo.startsWith('editor.') ? t(fallo) : fallo;
+			return;
+		}
+		goalDialogOpen.value = false;
+	} finally {
+		goalBusy.value = false;
+	}
+}
+
+/** Los ids de objetivo presentes en los eventos del mes, sin repetir. */
+const goalIds = computed(() => {
+	const ids = new Set<string>();
+	for (const e of eventos.value) {
+		if (e.goal) ids.add(e.goal);
+	}
+	return [...ids];
+});
+
+// Para cada objetivo nuevo, leer su especificación del evento plantilla una vez.
+// La plantilla es el evento de todo-el-día con ese `goal`; su `goalSpec` trae el
+// JSON. Sólo se cachea una lectura exitosa: si la plantilla todavía no está a la
+// vista o la lectura falla, no se guarda nada y se reintenta al recargar (#96);
+// un `null` cacheado es «la spec no se entendió», que sí es definitivo.
+watch(
+	goalIds,
+	async (ids) => {
+		for (const id of ids) {
+			if (goalSpecs.value.has(id)) continue;
+			const template = goalTemplateOf(eventos.value, id);
+			if (!template) continue;
+			try {
+				const detail = await getEvent(template.uid);
+				goalSpecs.value.set(id, parseGoalSpec(detail.goalSpec));
+				goalSpecs.value = new Map(goalSpecs.value);
+			} catch {
+				// Lectura fallida: no se cachea, se reintenta en la próxima carga.
+			}
+		}
+	},
+	{ immediate: true }
+);
+
+/** Cada objetivo con su nombre y su progreso de la semana («2 de 3»). */
+const goalsView = computed(() => {
+	const nowIso = new Date().toISOString();
+	const weekStart = weekStartOf(claveCivil(civilDe(new Date(), zona.value)));
+	// La tira cuenta la **semana en curso**. Sólo tiene sentido si esa semana
+	// entera está a la vista: si la grilla no cubre los siete días, sus bloques no
+	// están cargados y el conteo mentiría (#96). Entonces no se muestra.
+	const aLaVista = new Set(dias.value.map((d) => d.clave));
+	for (const clave of weekKeys(weekStart)) {
+		if (!aLaVista.has(clave)) return [];
+	}
+	const out: { id: string; name: string; done: number; total: number }[] = [];
+	for (const id of goalIds.value) {
+		const spec = goalSpecs.value.get(id);
+		if (!spec) continue;
+		const template = goalTemplateOf(eventos.value, id);
+		const blocks = goalBlocksInWeek(eventos.value, id, weekStart, zona.value);
+		const { done, total } = goalProgress(blocks, spec.perPeriod, nowIso);
+		out.push({ id, name: template?.title ?? '', done, total });
+	}
+	return out;
+});
 
 /** Contesta una invitación por el mismo camino que editar; devuelve el fallo o `null`. */
 async function onRespond(event: CalendarEvent, partstat: Partstat): Promise<string | null> {
@@ -445,6 +546,17 @@ onMounted(async () => {
           :title="t('editor.crear')"
           :disabled="cargando"
           @click="openCreate()" />
+        <!-- Agregar un objetivo (hábito recurrente). Mismo requisito que crear
+             un evento: algún calendario donde escribir. -->
+        <ActionButton
+          v-if="canCreate && !sinPermiso"
+          variant="ghost"
+          label=""
+          icon="starred"
+          :icon-alt="t('objetivo.crear')"
+          :title="t('objetivo.crear')"
+          :disabled="cargando"
+          @click="openGoal()" />
         <ActionButton
           variant="ghost"
           label=""
@@ -544,6 +656,20 @@ onMounted(async () => {
       <div class="shrink-0">
         <ViewSwitcher :model-value="view" @change="setView" />
       </div>
+
+      <!-- El progreso de los objetivos de la semana: «2 de 3» por hábito. Sólo
+           aparece si hay objetivos con su especificación leída. -->
+      <section
+        v-if="goalsView.length"
+        class="shrink-0 flex flex-wrap gap-2 px-1"
+        :aria-label="t('objetivo.progresoTitulo')">
+        <Badge
+          v-for="g in goalsView"
+          :key="g.id"
+          :tone="g.done >= g.total ? 'success' : 'neutral'">
+          {{ g.name }} · {{ t('objetivo.progreso').replace('{0}', String(g.done)).replace('{1}', String(g.total)) }}
+        </Badge>
+      </section>
 
       <!-- La tira de la ventana angosta: el botón de las cuentas, «Hoy» y el
            período entre sus flechas, que en la barra ya no entran. En dos
@@ -670,5 +796,14 @@ onMounted(async () => {
       :error="conflictError"
       :busy="conflictBusy"
       @resolve="onResolveConflict" />
+
+    <!-- El formulario de crear un objetivo (hábito recurrente), flotante dentro
+         de la ventana. -->
+    <GoalDialog
+      v-model:open="goalDialogOpen"
+      :calendars="calendarios"
+      :error="goalError"
+      :busy="goalBusy"
+      @submit="onGoalSubmit" />
   </WindowAppLayout>
 </template>

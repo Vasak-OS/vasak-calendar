@@ -128,6 +128,12 @@ export interface CalendarEvent {
 	/** Las `CATEGORIES` del evento. Ausente en lecturas viejas, se toma como vacía. */
 	categories?: string[];
 	/**
+	 * El objetivo al que pertenece el bloque (`X-VASAK-GOAL`), para agrupar los
+	 * bloques de un hábito y contar «2 de 3». Ausente o `null` en un evento común
+	 * y en lecturas de antes de la Fase 1.
+	 */
+	goal?: string | null;
+	/**
 	 * El ETag del evento, cuando el almacén lo entrega. Es lo que hace falta para
 	 * editar (`if_match`), así que mientras no esté el evento sólo se puede ver y
 	 * borrar: editar queda en pausa (ver `EventDialog.vue`). El camino de cada
