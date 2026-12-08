@@ -21,6 +21,7 @@
  * tocar el `invoke`. Así se prueba sin Tauri.
  */
 
+import { busyMinutesOnDay, firstFreeSlot } from '@/tools/free-busy';
 import { allDayToIcal, dateTimeToIcal, type IcalDate } from '@/tools/ical-date';
 import type { CalendarEvent } from '@/tools/mes';
 import { civilDe, claveCivil } from '@/tools/zona';
@@ -168,20 +169,21 @@ function wallTime(hour: number, minute: number): string {
 
 /**
  * Coloca los bloques del objetivo para la semana que empieza en `weekStartDate`
- * (`AAAA-MM-DD`). **Colocación simple de la Fase 1, no esquiva eventos** (eso es
- * la Fase 2): toma los primeros `perPeriod` días aceptables de la semana y pone
- * un bloque en cada uno al comienzo del horario (`hours[0]`), con la duración
- * pedida. Si no hay suficientes días aceptables, coloca los que haya.
+ * (`AAAA-MM-DD`). **Esquiva lo que ya está en la agenda** (Fase 2): en cada día
+ * aceptable busca el primer hueco libre dentro del horario `[hours[0], hours[1])`
+ * donde entre un bloque de la duración pedida, mirando los `events` ya cargados
+ * como ocupación (ver `free-busy.ts`). Pone un bloque por día, hasta llegar a
+ * `perPeriod`; un día sin hueco suficiente se saltea.
  *
  * `notBefore` es el instante de pared actual (`AAAA-MM-DDTHH:MM`, en la zona de la
- * agenda). No se agenda ningún bloque que **ya haya terminado** en ese momento:
- * así un objetivo creado a mitad de semana no rellena los días pasados, y uno
- * creado pasada la hora de la ventana no agenda el bloque de hoy, que si no
- * contaría como cumplido apenas se crea (#96). Un bloque en curso (empezó pero no
- * terminó) sí se agenda: no cuenta como hecho hasta que pase.
+ * agenda). Un día pasado no se agenda, y en el día de hoy el hueco se busca a
+ * partir de ahora: así un objetivo creado a mitad de semana no rellena los días
+ * pasados, y uno creado pasada la hora de la ventana no agenda el bloque de hoy,
+ * que si no contaría como cumplido apenas se crea (#96).
  *
- * Devuelve los bloques listos para `putEvent`, cada uno marcado con
- * `X-VASAK-GOAL:<goalId>`.
+ * `events` suele ser lo que hay cargado en la vista; la ocupación se mira contra
+ * eso, no contra todo el servidor. Devuelve los bloques listos para `putEvent`,
+ * cada uno marcado con `X-VASAK-GOAL:<goalId>`.
  */
 export function buildGoalBlocks(
 	spec: GoalSpec,
@@ -189,27 +191,39 @@ export function buildGoalBlocks(
 	name: string,
 	weekStartDate: string,
 	zone: string,
-	notBefore: string
+	notBefore: string,
+	events: CalendarEvent[]
 ): GoalBlock[] {
 	const blocks: GoalBlock[] = [];
 	const [fromHour, toHour] = spec.hours;
+	const windowFrom = fromHour * 60;
+	const windowTo = toHour * 60;
+	const nowDay = notBefore.slice(0, 10);
+	const nowMinute = Number(notBefore.slice(11, 13)) * 60 + Number(notBefore.slice(14, 16));
 	for (let offset = 0; offset < 7 && blocks.length < spec.perPeriod; offset++) {
 		const day = addDays(weekStartDate, offset);
 		if (!spec.days.includes(weekdayOf(day))) {
 			continue;
 		}
-		const startWall = `${day}T${wallTime(fromHour, 0)}`;
-		// El bloque no se pasa del horario elegido (`hours[1]`) ni de la medianoche:
-		// una duración más larga que la ventana se recorta a su fin, no la desborda.
-		const endMinutes = Math.min(fromHour * 60 + spec.blockMinutes, toHour * 60);
-		const endWall =
-			endMinutes >= MAX_BLOCK_MINUTES
-				? `${day}T23:59`
-				: `${day}T${wallTime(Math.floor(endMinutes / 60), endMinutes % 60)}`;
-		// Ya terminó antes de ahora (día pasado, u hora pasada de hoy): no se agenda.
-		if (endWall <= notBefore) {
+		// Día pasado: no se agenda. En el día de hoy el hueco arranca en «ahora», no
+		// antes, para no proponer una hora ya ida.
+		if (day < nowDay) {
 			continue;
 		}
+		const earliest = day === nowDay ? Math.max(windowFrom, nowMinute) : windowFrom;
+		const busy = busyMinutesOnDay(events, day, zone);
+		const slot = firstFreeSlot(busy, earliest, windowTo, spec.blockMinutes);
+		if (slot === null) {
+			continue; // no entra un bloque hoy sin pisar nada: se saltea el día
+		}
+		const startWall = `${day}T${wallTime(Math.floor(slot / 60), slot % 60)}`;
+		// `firstFreeSlot` garantiza `slot + blockMinutes <= windowTo <= 1440`; la hora
+		// 24 (medianoche) se escribe 23:59, igual que el resto del calendario.
+		const endMinute = slot + spec.blockMinutes;
+		const endWall =
+			endMinute >= MAX_BLOCK_MINUTES
+				? `${day}T23:59`
+				: `${day}T${wallTime(Math.floor(endMinute / 60), endMinute % 60)}`;
 		const start = dateTimeToIcal(startWall, zone);
 		const end = dateTimeToIcal(endWall, zone);
 		if (!start || !end) {
