@@ -796,7 +796,8 @@ onMounted(async () => {
                   :days="dias"
                   :zone="zona"
                   :events-of="eventsOf"
-                  @open="openEvent" />
+                  @open="openEvent"
+                  @goal-done="onGoalDone" />
               </template>
               <YearView
                 v-else-if="view === 'year'"

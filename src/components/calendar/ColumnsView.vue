@@ -23,7 +23,10 @@ import type { CalendarEvent } from '@/tools/mes';
 import type { DayRangeProps } from '@/tools/views';
 
 const props = defineProps<DayRangeProps>();
-const emit = defineEmits<{ open: [event: CalendarEvent] }>();
+const emit = defineEmits<{
+	open: [event: CalendarEvent];
+	goalDone: [event: CalendarEvent, done: boolean];
+}>();
 
 const { locale } = useI18n();
 
@@ -56,7 +59,9 @@ const columns = { gridTemplateColumns: 'repeat(auto-fit, minmax(11rem, 1fr))' };
             :events="eventsOf(day.clave)"
             :day-key="day.clave"
             :zone="zone"
-            @open="emit('open', $event)" />
+            goal-toggle
+            @open="emit('open', $event)"
+            @goal-done="(e, done) => emit('goalDone', e, done)" />
         </section>
       </div>
     </div>

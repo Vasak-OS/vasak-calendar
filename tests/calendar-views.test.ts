@@ -113,6 +113,78 @@ describe('la columna de un día (día, N días, semana)', () => {
 	});
 });
 
+describe('marcar hecho un bloque de objetivo en la vista angosta', () => {
+	const goalEvent = (extra: Partial<CalendarEvent> = {}) =>
+		event({
+			title: 'Estudiar',
+			start: '2026-10-15T14:00:00Z',
+			end: '2026-10-15T15:00:00Z',
+			goal: 'g1',
+			etag: '"e1"',
+			...extra,
+		});
+
+	function mountColumns(events: CalendarEvent[]) {
+		const days = viewDays('week', ANCHOR, 'UTC', FAR);
+		mounted = mount(ColumnsView, {
+			props: { days, zone: 'UTC', eventsOf: eventsOfFor(days, events) },
+		});
+		return mounted;
+	}
+
+	test('el bloque con ETag dibuja el botón y al tocarlo avisa que quedó hecho', async () => {
+		const ev = goalEvent();
+		const wrapper = mountColumns([ev]);
+		const button = wrapper.get('[data-testid="goal-done"]');
+
+		expect(button.attributes('aria-pressed')).toBe('false');
+		expect(button.attributes('disabled')).toBeUndefined();
+		await button.trigger('click');
+
+		expect(wrapper.emitted('goalDone')?.[0]).toEqual([expect.objectContaining({ uid: ev.uid }), true]);
+		// El click del botón no abre el evento.
+		expect(wrapper.emitted('open')).toBeUndefined();
+	});
+
+	test('un bloque ya hecho sale marcado y al tocarlo avisa que se deshace', async () => {
+		const wrapper = mountColumns([goalEvent({ goal_done: true })]);
+		const button = wrapper.get('[data-testid="goal-done"]');
+
+		expect(button.attributes('aria-pressed')).toBe('true');
+		await button.trigger('click');
+
+		expect(wrapper.emitted('goalDone')?.[0]?.[1]).toBe(false);
+	});
+
+	test('sin ETag el botón queda deshabilitado', () => {
+		const wrapper = mountColumns([goalEvent({ etag: undefined })]);
+
+		expect(wrapper.get('[data-testid="goal-done"]').attributes('disabled')).toBeDefined();
+	});
+
+	test('un evento común no lleva el botón', () => {
+		const wrapper = mountColumns([event({ start: '2026-10-15T14:00:00Z', end: '2026-10-15T15:00:00Z' })]);
+
+		expect(wrapper.find('[data-testid="goal-done"]').exists()).toBe(false);
+	});
+
+	test('sin el flag, ni DayEvents ni la agenda del mes dibujan el botón', () => {
+		const days = viewDays('week', ANCHOR, 'UTC', FAR);
+		const events = [goalEvent()];
+		mounted = mount(DayEvents, {
+			props: { events, dayKey: '2026-10-15', zone: 'UTC' },
+		});
+		expect(mounted.find('[data-testid="goal-done"]').exists()).toBe(false);
+		mounted.unmount();
+
+		mounted = mount(MonthAgenda, {
+			props: { days, zone: 'UTC', eventsOf: eventsOfFor(days, events) },
+		});
+		expect(mounted.text()).toContain('Estudiar');
+		expect(mounted.find('[data-testid="goal-done"]').exists()).toBe(false);
+	});
+});
+
 describe('la vista de año', () => {
 	test('son doce meses', () => {
 		const days = viewDays('year', ANCHOR, 'UTC', FAR);
