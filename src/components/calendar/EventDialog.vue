@@ -23,6 +23,7 @@ import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
 import {
 	ActionButton,
 	AlertMessage,
+	Badge,
 	Dialog,
 	DialogBody,
 	DialogContent,
@@ -223,6 +224,19 @@ const STATUS: Record<string, { key: string; tone: 'success' | 'error' | 'warning
 function statusOf(p: Person) {
 	const s = STATUS[p.status.toLowerCase()];
 	return { label: s ? t(s.key) : t('invitaciones.sinEstado'), tone: s?.tone ?? 'neutral' };
+}
+
+const ROLE: Record<string, { key: string; tone: 'accent' | 'neutral' }> = {
+	'req-participant': { key: 'invitaciones.rolRequerido', tone: 'neutral' },
+	'opt-participant': { key: 'invitaciones.rolOpcional', tone: 'neutral' },
+	chair: { key: 'invitaciones.rolModerador', tone: 'accent' },
+	'non-participant': { key: 'invitaciones.rolInformado', tone: 'neutral' },
+};
+
+/** El ROLE como texto traducido y tono, o `null` si el motor no lo manda o no se reconoce. */
+function roleOf(p: Person) {
+	const r = ROLE[(p.role ?? '').toLowerCase()];
+	return r ? { label: t(r.key), tone: r.tone } : null;
 }
 
 const RSVP: { value: Partstat; key: string }[] = [
@@ -496,6 +510,17 @@ function onResolve() {
                 :meta="statusOf(a).label">
                 <template #leading>
                   <StatusDot :tone="statusOf(a).tone" />
+                </template>
+                <template v-if="roleOf(a) || a.rsvp" #trailing>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <Badge v-if="roleOf(a)" size="sm" :tone="roleOf(a)!.tone" :label="roleOf(a)!.label" />
+                    <Badge
+                      v-if="a.rsvp"
+                      size="sm"
+                      tone="info"
+                      :label="t('invitaciones.esperaRespuesta')"
+                      :title="t('invitaciones.esperaRespuesta')" />
+                  </div>
                 </template>
               </ListRow>
             </ListGroup>

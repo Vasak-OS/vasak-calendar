@@ -118,6 +118,10 @@ export interface Person {
 	email: string;
 	/** El PARTSTAT en minúscula: `accepted`, `declined`, `needs-action`, `tentative` o vacío. */
 	status: string;
+	/** El ROLE del asistente (`REQ-PARTICIPANT`, `OPT-PARTICIPANT`, `CHAIR`, `NON-PARTICIPANT`). Un motor viejo no lo manda. */
+	role?: string;
+	/** Si el organizador le pide respuesta (`RSVP=TRUE`). Un motor viejo no lo manda. */
+	rsvp?: boolean;
 }
 
 /** Lo que se muestra del detalle de un evento: quién organiza y quiénes van. */

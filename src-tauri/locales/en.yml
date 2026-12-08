@@ -129,6 +129,11 @@ invitaciones:
   rechazar: Decline
   tentativoAccion: Tentative
   tuRespuesta: Your response
+  rolRequerido: Required
+  rolOpcional: Optional
+  rolModerador: Chair
+  rolInformado: Informed
+  esperaRespuesta: Response requested
 # The event's video-call link and the button to open it.
 videollamada:
   unirse: Join the video call

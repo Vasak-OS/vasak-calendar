@@ -121,6 +121,30 @@ describe('invitaciones en el diálogo del evento', () => {
 		expect(document.body.innerHTML).toContain('invitaciones.pendiente');
 	});
 
+	test('cada asistente muestra su rol y si se espera su respuesta; sin rol ni RSVP (motor viejo) no hay insignias', async () => {
+		setAnswer(
+			'get_event',
+			JSON.stringify({
+				organizer: null,
+				attendees: [
+					{ name: '', email: 'jefa@x.org', status: '', role: 'CHAIR', rsvp: true },
+					{ name: '', email: 'opt@x.org', status: '', role: 'OPT-PARTICIPANT' },
+					{ name: '', email: 'viejo@x.org', status: '' },
+				],
+			})
+		);
+		await abrir();
+		const filas = [...document.body.querySelectorAll('section [role=group] > *')].map((li) => li.textContent ?? '');
+		expect(filas).toHaveLength(3);
+		expect(filas[0]).toContain('invitaciones.rolModerador');
+		expect(filas[0]).toContain('invitaciones.esperaRespuesta');
+		expect(filas[1]).toContain('invitaciones.rolOpcional');
+		expect(filas[1]).not.toContain('invitaciones.esperaRespuesta');
+		expect(filas[2]).toContain('viejo@x.org');
+		expect(filas[2]).not.toContain('invitaciones.rol');
+		expect(filas[2]).not.toContain('invitaciones.esperaRespuesta');
+	});
+
 	test('con sólo organizador la sección aparece, y con sólo asistentes también', async () => {
 		setAnswer('get_event', JSON.stringify({ organizer: { name: 'Ana', email: 'a@x.org', status: '' }, attendees: [] }));
 		await abrir();

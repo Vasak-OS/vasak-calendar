@@ -146,6 +146,11 @@ invitaciones:
   rechazar: Rechazar
   tentativoAccion: Tentativo
   tuRespuesta: Tu respuesta
+  rolRequerido: Requerido
+  rolOpcional: Opcional
+  rolModerador: Moderador
+  rolInformado: Informado
+  esperaRespuesta: Se espera respuesta
 # El enlace de videollamada del evento y el botón para abrirlo.
 videollamada:
   unirse: Unirse a la videollamada
