@@ -78,27 +78,34 @@ export function eventRangeOn(
 	return { startMin, endMin };
 }
 
+/** Un intervalo ya repartido en una sub-columna, con lo que representa. */
+export interface Laned<T> {
+	item: T;
+	startMin: number;
+	endMin: number;
+	/** La sub-columna donde va, desde 0. */
+	column: number;
+	/** En cuántas sub-columnas se reparte su grupo: el ancho es `1 / columns`. */
+	columns: number;
+}
+
 /**
- * Ubica los eventos con hora de un día y reparte los que se pisan en
- * sub-columnas lado a lado: se ordenan por comienzo y cada uno va a la primera
- * sub-columna libre; un grupo es una cadena de eventos que se tocan, y todos
- * los del grupo comparten el mismo número de sub-columnas. Los de todo el día
- * se dejan fuera (`allDayOf`).
+ * Reparte en sub-columnas lado a lado los intervalos que se pisan: se ordenan
+ * por comienzo (a igual comienzo, primero el más largo) y cada uno va a la
+ * primera sub-columna libre; un grupo es una cadena de intervalos que se tocan,
+ * y todos comparten el mismo número de sub-columnas. Sirve igual para eventos
+ * (tramos) y para marcadores de tarea (un punto es un tramo de largo mínimo):
+ * así una tarea y un evento a la misma hora caen lado a lado, no uno sobre el
+ * otro.
  */
-export function placeEvents(
-	events: CalendarEvent[],
-	dayKey: string,
-	zone: string,
-	minMinutes: number
-): PlacedEvent[] {
-	const items = events
-		.flatMap((event) => {
-			const range = eventRangeOn(event, dayKey, zone, minMinutes);
-			return range ? [{ event, ...range, column: 0, columns: 1 }] : [];
-		})
+export function packLanes<T>(
+	intervals: { item: T; startMin: number; endMin: number }[]
+): Laned<T>[] {
+	const items: Laned<T>[] = intervals
+		.map((i) => ({ ...i, column: 0, columns: 1 }))
 		.sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
 
-	let group: typeof items = [];
+	let group: Laned<T>[] = [];
 	let groupEnd = 0;
 	const closeGroup = () => {
 		const columns = group.reduce((max, item) => Math.max(max, item.column + 1), 1);
@@ -108,7 +115,7 @@ export function placeEvents(
 
 	for (const item of items) {
 		if (group.length > 0 && item.startMin >= groupEnd) closeGroup();
-		// Primera sub-columna donde ningún evento del grupo se pisa con éste.
+		// Primera sub-columna donde nada del grupo se pisa con éste.
 		let column = 0;
 		while (group.some((g) => g.column === column && g.endMin > item.startMin)) column++;
 		item.column = column;
@@ -117,6 +124,30 @@ export function placeEvents(
 	}
 	closeGroup();
 	return items;
+}
+
+/**
+ * Ubica los eventos con hora de un día y reparte los que se pisan en
+ * sub-columnas lado a lado (`packLanes`). Los de todo el día se dejan fuera
+ * (`allDayOf`).
+ */
+export function placeEvents(
+	events: CalendarEvent[],
+	dayKey: string,
+	zone: string,
+	minMinutes: number
+): PlacedEvent[] {
+	const intervals = events.flatMap((event) => {
+		const range = eventRangeOn(event, dayKey, zone, minMinutes);
+		return range ? [{ item: event, ...range }] : [];
+	});
+	return packLanes(intervals).map((l) => ({
+		event: l.item,
+		startMin: l.startMin,
+		endMin: l.endMin,
+		column: l.column,
+		columns: l.columns,
+	}));
 }
 
 /** Los eventos de un día que van en la franja de arriba (todo el día). */

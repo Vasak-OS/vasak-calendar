@@ -18,6 +18,7 @@ import {
 	eventRangeOn,
 	isDraggableOn,
 	minutesOfDay,
+	packLanes,
 	placeEvents,
 } from '@/tools/time-grid';
 import { calendarEvent as event } from './fixtures/events';
@@ -172,6 +173,46 @@ describe('el reparto de los que se pisan', () => {
 			['a', 0, 2],
 			['b', 1, 2],
 		]);
+	});
+});
+
+describe('packLanes reparte tramos y puntos juntos', () => {
+	const span = (item: string, startMin: number, endMin: number) => ({ item, startMin, endMin });
+	// Un punto (un marcador de tarea) es un tramo de largo mínimo.
+	const point = (item: string, minute: number, gap = 20) => ({ item, startMin: minute, endMin: minute + gap });
+	const lanes = (xs: ReturnType<typeof span>[]) => packLanes(xs).map((l) => [l.item, l.column, l.columns]);
+
+	test('un tramo y un punto a la misma hora caen lado a lado, no uno sobre el otro', () => {
+		// El tramo (más largo, mismo comienzo) se queda en la columna 0; el punto va al lado.
+		expect(lanes([span('evento', 600, 720), point('tarea', 600)])).toEqual([
+			['evento', 0, 2],
+			['tarea', 1, 2],
+		]);
+	});
+
+	test('un punto dentro de un tramo también se reparte con él', () => {
+		expect(lanes([span('evento', 540, 720), point('tarea', 600)])).toEqual([
+			['evento', 0, 2],
+			['tarea', 1, 2],
+		]);
+	});
+
+	test('un punto y un tramo que no se pisan ocupan cada uno todo el ancho', () => {
+		expect(lanes([span('evento', 540, 600), point('tarea', 660)])).toEqual([
+			['evento', 0, 1],
+			['tarea', 0, 1],
+		]);
+	});
+
+	test('dos tareas a la misma hora se reparten entre sí', () => {
+		expect(lanes([point('a', 600), point('b', 600)])).toEqual([
+			['a', 0, 2],
+			['b', 1, 2],
+		]);
+	});
+
+	test('una lista vacía no rompe', () => {
+		expect(packLanes([])).toEqual([]);
 	});
 });
 

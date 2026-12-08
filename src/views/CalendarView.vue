@@ -23,11 +23,13 @@ import TimeGridView from '@/components/calendar/TimeGridView.vue';
 import ViewSwitcher from '@/components/calendar/ViewSwitcher.vue';
 import YearView from '@/components/calendar/YearView.vue';
 import { useCalendario } from '@/composables/use-calendario';
+import { type Task, useTasks } from '@/composables/use-tasks';
 import WindowAppLayout from '@/layouts/WindowAppLayout.vue';
 import { type AppMode, isAppMode, savedMode, saveMode } from '@/tools/app-mode';
 import { buildRsvp, type Partstat } from '@/tools/event-form';
 import type { CalendarEvent } from '@/tools/mes';
 import { NARROW_ONLY, type Pane, paneClass, WIDE_ONLY } from '@/tools/narrow-layout';
+import { buildTaskDueChange } from '@/tools/task-grid';
 import { buildTimeChange } from '@/tools/time-grid';
 import { periodTitle } from '@/tools/views';
 import { civilDe } from '@/tools/zona';
@@ -70,6 +72,52 @@ const {
 	goNext,
 	goToToday,
 } = useCalendario();
+
+/**
+ * Las tareas, para dibujar en la grilla las que vencen y para reservarles o
+ * moverles el rato arrastrándolas. Es una instancia propia del calendario,
+ * aparte de la de `TasksView` (su lista): las dos leen del mismo almacén y el
+ * aviso de cambios las mantiene al día, así que un rato reservado desde la grilla
+ * aparece también en la lista. Sólo se usa lo que la grilla necesita: la lista y
+ * la escritura; el resto (crear, completar, borrar, conflictos) vive en la vista
+ * de tareas.
+ */
+const {
+	tasks: tareas,
+	notices: avisosTareas,
+	cargar: cargarTareas,
+	writeTask: writeTarea,
+} = useTasks();
+
+/**
+ * Los avisos que ve la persona: los del calendario y los de las tareas juntos.
+ * Sin esto, un fallo al leer las tareas (el servicio caído, un impostor) se queda
+ * en los avisos de su propia instancia y la grilla se ve vacía sin decir por qué.
+ */
+const avisosMostrados = computed(() => [...avisos.value, ...avisosTareas.value]);
+
+/**
+ * «Actualizar» relee también las tareas: si la primera lectura falló y el
+ * servicio se recuperó sin que el almacén avisara de un cambio, apretar el botón
+ * las trae, igual que a los eventos.
+ */
+function onRefresh() {
+	void refresh();
+	void cargarTareas();
+}
+
+/**
+ * Una tarea a la que se le reservó o movió el rato en la grilla: se guarda por el
+ * mismo camino que editar una tarea (`put_task` con el ETag como `ifMatch`) con
+ * un parche que lleva sólo `{ id, due }`. El 412 lo maneja el almacén. Como el
+ * arrastre de un evento, al soltar no hay diálogo: un fallo va a los avisos.
+ */
+async function onTaskChange(value: { task: Task; picker: string }) {
+	const built = buildTaskDueChange(value.task, zona.value, value.picker);
+	if (!built || !value.task.etag) return;
+	const fallo = await writeTarea(built.accountId, built.calendarId, built.payload, value.task.etag);
+	if (fallo) avisos.value = [...avisos.value, fallo];
+}
 
 /**
  * En qué parte se está: el calendario o las tareas. Es una preferencia de la
@@ -354,6 +402,9 @@ function onPeriodEnter() {
 
 onMounted(async () => {
 	await cargar();
+	// Las tareas de la grilla, en paralelo con el resto del arranque: las que
+	// vencen se dibujan en su día y se les puede reservar el rato.
+	void cargarTareas();
 	// Se abre en hoy: con la ventana angosta —o en la agenda— la lista arranca
 	// en el día de hoy y no en el primero del mes, como en un teléfono.
 	await nextTick();
@@ -401,7 +452,7 @@ onMounted(async () => {
           :icon-alt="t('calendario.actualizar')"
           :title="t('calendario.actualizar')"
           :disabled="cargando"
-          @click="refresh()" />
+          @click="onRefresh()" />
       </template>
     </template>
 
@@ -469,7 +520,7 @@ onMounted(async () => {
       :hidden-calendars="hiddenCalendars"
       :categories="categories"
       :hidden-categories="hiddenCategories"
-      :notices="avisos"
+      :notices="avisosMostrados"
       :sync-statuses="syncStatuses"
       :refresh-failures="refreshFailures"
       :zone="zona"
@@ -541,7 +592,7 @@ onMounted(async () => {
                    la agenda con la angosta (siete columnas de 30 px cortan los eventos);
                    las demás vistas se acomodan solas a cualquier ancho. -->
               <template v-if="view === 'month'">
-                <MonthGrid :class="WIDE_ONLY" :days="dias" :zone="zona" :events-of="eventsOf" />
+                <MonthGrid :class="WIDE_ONLY" :days="dias" :zone="zona" :events-of="eventsOf" :tasks="tareas" />
                 <MonthAgenda
                   ref="monthAgenda"
                   :class="NARROW_ONLY"
@@ -556,8 +607,10 @@ onMounted(async () => {
                   :days="dias"
                   :zone="zona"
                   :events-of="eventsOf"
+                  :tasks="tareas"
                   @open="openEvent"
-                  @change="onTimeChange" />
+                  @change="onTimeChange"
+                  @task-change="onTaskChange" />
                 <ColumnsView
                   :class="NARROW_ONLY"
                   :days="dias"

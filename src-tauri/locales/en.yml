@@ -12,6 +12,8 @@ calendario:
   cargando: Looking for events…
   actualizar: Refresh
   eventosDelDia: "{0}: {1}"
+  tareaVence: "Task “{1}” ({0})"
+  tareaVenceHecha: "Task “{1}” ({0}), completed"
   todoElDia: All day
   sinTitulo: (untitled)
   recurring: Repeats
@@ -23,8 +25,8 @@ calendario:
   zonaBuscar: "Search a zone…"
   zonaSinResultados: "No zone matches"
   viendoEn: "Showing {0} time"
-  masEventosOne: "+{0} more event"
-  masEventosOther: "+{0} more events"
+  masItemsOne: "+{0} more"
+  masItemsOther: "+{0} more"
   sinEventos: No events
   conEventos: "{0}, has events"
 cuentas:

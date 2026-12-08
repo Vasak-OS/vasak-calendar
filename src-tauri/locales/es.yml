@@ -22,6 +22,10 @@ calendario:
   actualizar: Actualizar
   # `t()` no interpola: el marcador se reemplaza a mano. Ver el README.
   eventosDelDia: "{0}: {1}"
+  # Una tarea que vence ese día, en la grilla: {0} la hora (o «todo el día»), {1}
+  # el título. Se lee «tarea» para distinguirla de un evento.
+  tareaVence: "Tarea «{1}» ({0})"
+  tareaVenceHecha: "Tarea «{1}» ({0}), completada"
   todoElDia: Todo el día
   sinTitulo: (sin título)
   recurring: Se repite
@@ -35,8 +39,8 @@ calendario:
   zonaBuscar: "Buscar una zona…"
   zonaSinResultados: "Ninguna zona coincide"
   viendoEn: "Viendo la hora de {0}"
-  masEventosOne: "+{0} evento más"
-  masEventosOther: "+{0} eventos más"
+  masItemsOne: "+{0} más"
+  masItemsOther: "+{0} más"
   sinEventos: Sin eventos
   conEventos: "{0}, con eventos"
 cuentas:
