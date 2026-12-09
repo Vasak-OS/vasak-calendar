@@ -610,7 +610,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1913,12 +1913,12 @@ dependencies = [
 
 [[package]]
 name = "jiff"
-version = "1.1.0"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
+checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
 dependencies = [
- "jiff-core 1.1.0",
- "jiff-static 1.1.0",
+ "jiff-core 1.1.1",
+ "jiff-static 1.1.1",
  "jiff-tzdb-platform 1.0.0",
  "log",
  "portable-atomic",
@@ -1938,9 +1938,9 @@ dependencies = [
 
 [[package]]
 name = "jiff-core"
-version = "1.1.0"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0df46fc314b4f458aee614afcd8676ed6cb3637413aa359d47d2646cbc038b79"
+checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
 dependencies = [
  "log",
 ]
@@ -1959,11 +1959,11 @@ dependencies = [
 
 [[package]]
 name = "jiff-static"
-version = "1.1.0"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3"
+checksum = "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b"
 dependencies = [
- "jiff-core 1.1.0",
+ "jiff-core 1.1.1",
  "proc-macro2",
  "quote",
  "syn 3.0.10",
@@ -3072,9 +3072,9 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "rand"
-version = "0.10.4"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20",
  "getrandom 0.4.4",
@@ -3585,7 +3585,7 @@ dependencies = [
  "indexmap 1.9.3",
  "indexmap 2.14.2",
  "jiff 0.2.46",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "schemars 0.9.0",
  "schemars 1.2.3",
  "serde_core",
@@ -4133,9 +4133,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-config-manager"
-version = "2.13.0"
+version = "2.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4dc1220dbb004be334cb5d138e64dba3b0d75b20c9e9766d56b055fb3823ad64"
+checksum = "9cfb8960cb0bed2867693686ef118341e125d0471922bb5c824bd06dcd021198"
 dependencies = [
  "dirs 6.0.0",
  "home",
@@ -4151,9 +4151,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-i18n-vsk"
-version = "2.3.1"
+version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2645e89b7e9e2c915ecd5fd4f1ce99bb9f18d3ebe2a395410edf707c6ee781d"
+checksum = "1bbfb4c83bc930a2930bb91efed3d048d236e9088529e3455630eac3fe86b8bb"
 dependencies = [
  "globwalk",
  "normpath",
@@ -4191,9 +4191,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-vicons"
-version = "2.2.2"
+version = "2.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f8c960259b4816a41c8cf31a3a970831765551dfc520da119918b1dad797217"
+checksum = "789a903a60951d0751a0a2576d31b63ff2aa2809f91ca936be48822d6ef97198"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
@@ -4207,9 +4207,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-vsk-contextual-menu"
-version = "2.0.3"
+version = "2.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc52aaf66af9ea7f50d7348c62142a0ed2e2bd144ec67a3c922363a934ac2345"
+checksum = "cd2f496a88959c50b2145186eb4e00c9513699ec42f7d7e6d845f63ae71a08dc"
 dependencies = [
  "serde",
  "serde_json",
@@ -4220,9 +4220,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-vsk-journal"
-version = "2.0.1"
+version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46133f899de1a30d24e46e1ecbbe2e885aa087cd6e1819b642be60664b71e592"
+checksum = "b9da1364b04f7fa9a8ad8f6da70bf2da2ae135d911f2ae65c210b1abb7a51b79"
 dependencies = [
  "serde",
  "tauri",
@@ -4232,9 +4232,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-vsk-store"
-version = "0.4.0"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f11d1eb7e20821cdfab7c3bddd0df8a6a64d1321b74c3db7bc4d3b426d72772"
+checksum = "5ad7a3c990a6b0c66a52dcab12151a2b9f7d2a1da434591ac28d8d594bd91e2d"
 dependencies = [
  "futures-util",
  "serde",
@@ -4759,9 +4759,9 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "unicode-segmentation"
-version = "1.13.3"
+version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "unsafe-libyaml"
@@ -4829,7 +4829,7 @@ dependencies = [
 
 [[package]]
 name = "vasak-calendar"
-version = "0.35.0"
+version = "0.35.1"
 dependencies = [
  "base64 0.23.1",
  "chrono",
