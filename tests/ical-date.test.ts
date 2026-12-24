@@ -211,3 +211,12 @@ describe('importar un .ics prellena el formulario con los segundos', () => {
 		expect(state.end).toBe('2024-11-03T01:00');
 	});
 });
+
+describe('los segundos se leen en la zona, no en UTC', () => {
+	test('guarda contra leer los segundos de UTC: Monrovia tenía −00:44:30 en 1970', () => {
+		// Hasta 1972 Monrovia corría un desplazamiento de segundos enteros: a las
+		// 00:44:30Z el reloj de pared marca 00:00:00. Leer el segundo de UTC daría
+		// «00:00:30», un reloj que nunca existió.
+		expect(isoToDateTimePicker('1970-01-01T00:44:30Z', 'Africa/Monrovia')).toBe('1970-01-01T00:00');
+	});
+});
