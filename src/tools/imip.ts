@@ -132,10 +132,18 @@ interface ScanState {
 	current: IcalProperty[] | null;
 }
 
-/** Abre un componente; si es el primer `VEVENT`, empieza a juntar sus propiedades. */
+/**
+ * Abre un componente; si es el primer `VEVENT` **colgado directamente de un
+ * `VCALENDAR`**, empieza a juntar sus propiedades.
+ *
+ * Se exige el `VCALENDAR` como padre a propósito: un `VEVENT` suelto —fuera de
+ * todo calendario, o después de uno ya cerrado— no es una invitación, y tomarlo
+ * como tal mostraría un evento que el calendario no contiene (decisión 2).
+ */
 function openComponent(state: ScanState, property: IcalProperty): void {
+	const parent = state.stack.at(-1);
 	state.stack.push(property.value.trim().toUpperCase());
-	if (state.stack.at(-1) === 'VEVENT' && state.captured === null) {
+	if (state.stack.at(-1) === 'VEVENT' && parent === 'VCALENDAR' && state.captured === null) {
 		state.current = [];
 	}
 }
@@ -327,39 +335,111 @@ export function buildReply(
 		return null;
 	}
 
+	const recurrence = first(props, 'RECURRENCE-ID');
+	const summary = first(props, 'SUMMARY');
+	const start = first(props, 'DTSTART');
+
+	const vevent: string[] = [renderProp('UID', [], uid.value)];
+	if (recurrence) {
+		vevent.push(renderProp('RECURRENCE-ID', recurrence.params, recurrence.value));
+	}
+	vevent.push(
+		renderProp('ORGANIZER', organizer.params, organizer.value),
+		renderProp('ATTENDEE', replyAttendeeParams(attendee.params, partstat), attendee.value)
+	);
+	if (summary) {
+		vevent.push(renderProp('SUMMARY', summary.params, summary.value));
+	}
+	if (start) {
+		vevent.push(renderProp('DTSTART', start.params, start.value));
+	}
+	vevent.push(
+		renderProp('SEQUENCE', [], String(sequenceOf(props))),
+		renderProp('DTSTAMP', [], stampUtc(now)),
+		'REQUEST-STATUS:2.0;Success'
+	);
+
 	const lines: string[] = [
 		'BEGIN:VCALENDAR',
 		`PRODID:${PRODID}`,
 		'VERSION:2.0',
 		'METHOD:REPLY',
+		...referencedTimezones(raw, [recurrence, start]),
 		'BEGIN:VEVENT',
-		renderProp('UID', [], uid.value),
-	];
-	const recurrence = first(props, 'RECURRENCE-ID');
-	if (recurrence) {
-		lines.push(renderProp('RECURRENCE-ID', recurrence.params, recurrence.value));
-	}
-	lines.push(
-		renderProp('ORGANIZER', organizer.params, organizer.value),
-		renderProp('ATTENDEE', replyAttendeeParams(attendee.params, partstat), attendee.value)
-	);
-	const summary = first(props, 'SUMMARY');
-	if (summary) {
-		lines.push(renderProp('SUMMARY', summary.params, summary.value));
-	}
-	const start = first(props, 'DTSTART');
-	if (start) {
-		lines.push(renderProp('DTSTART', start.params, start.value));
-	}
-	lines.push(
-		renderProp('SEQUENCE', [], String(sequenceOf(props))),
-		renderProp('DTSTAMP', [], stampUtc(now)),
-		'REQUEST-STATUS:2.0;Success',
+		...vevent,
 		'END:VEVENT',
-		'END:VCALENDAR'
-	);
+		'END:VCALENDAR',
+	];
 
 	return `${lines.map(foldLine).join('\r\n')}\r\n`;
+}
+
+/**
+ * Las definiciones `VTIMEZONE` del pedido que hacen falta para entender las
+ * fechas que el `REPLY` echa de vuelta. Sin la `VTIMEZONE` que su `TZID` nombra,
+ * el motor del organizador no puede resolver la hora de la repetición (RFC 5546
+ * §3.1.2). Devuelve sus líneas crudas, listas para re-plegar, o nada si las
+ * fechas no nombran ninguna zona o el pedido no traía esa definición.
+ */
+function referencedTimezones(raw: string, properties: (IcalProperty | undefined)[]): string[] {
+	const needed = new Set<string>();
+	for (const property of properties) {
+		const tzid = property ? paramOf(property.params, 'TZID') : '';
+		if (tzid) {
+			needed.add(tzid);
+		}
+	}
+	if (needed.size === 0) {
+		return [];
+	}
+	const zones = collectVtimezones(raw);
+	const lines: string[] = [];
+	for (const tzid of needed) {
+		const block = zones.get(tzid);
+		if (block) {
+			lines.push(...block);
+		}
+	}
+	return lines;
+}
+
+/**
+ * Los bloques `VTIMEZONE` del `VCALENDAR`, por su `TZID`, como líneas ya
+ * desplegadas (listas para re-plegar). Se guarda el bloque entero —con sus
+ * `STANDARD`/`DAYLIGHT` anidados— para re-emitirlo tal cual.
+ */
+function collectVtimezones(raw: string): Map<string, string[]> {
+	const zones = new Map<string, string[]>();
+	let block: string[] | null = null;
+	let depth = 0;
+	let tzid = '';
+	for (const line of unfold(raw)) {
+		const property = parseLine(line);
+		const name = property?.name;
+		if (block === null) {
+			if (name === 'BEGIN' && property?.value.trim().toUpperCase() === 'VTIMEZONE') {
+				block = [line];
+				depth = 1;
+				tzid = '';
+			}
+			continue;
+		}
+		block.push(line);
+		if (name === 'BEGIN') {
+			depth += 1;
+		} else if (name === 'END') {
+			depth -= 1;
+			if (depth === 0) {
+				if (tzid) {
+					zones.set(tzid, block);
+				}
+				block = null;
+			}
+		} else if (name === 'TZID' && depth === 1 && !tzid) {
+			tzid = property?.value.trim() ?? '';
+		}
+	}
+	return zones;
 }
 
 /** El `SEQUENCE` del evento como entero no negativo (0 si no venía o es raro). */
