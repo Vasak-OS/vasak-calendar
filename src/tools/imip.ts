@@ -168,9 +168,7 @@ function closeComponent(state: ScanState, component: string): boolean {
 		return true;
 	}
 	if (component === 'VEVENT' && state.current !== null) {
-		if (state.captured === null) {
-			state.captured = state.current;
-		}
+		state.captured ??= state.current;
 		state.current = null;
 	}
 	return false;
