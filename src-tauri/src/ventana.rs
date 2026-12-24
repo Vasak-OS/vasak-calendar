@@ -73,44 +73,14 @@ pub fn mostrar_aunque_el_frontend_falle<R: Runtime>(app: AppHandle<R>) {
     });
 }
 
-/// Trae al frente la ventana que ya existe.
-///
-/// La llama el plugin de instancia única cuando alguien abre el calendario por
-/// segunda vez: en vez de un proceso más con su propia ventana —otro WebKit de
-/// ~150 MB con una segunda copia del mismo mes al lado—, se levanta el que ya
-/// estaba. Es también lo que hace que el botón «Abrir» del aviso de calendario
-/// nuevo que muestra `vasak-accounts-sync` sirva: sin esto, cada aviso atendido
-/// dejaría una ventana más en el escritorio.
-///
-/// Los tres pasos locales hacen falta y no son el mismo: la ventana puede estar
-/// **oculta** (nace así, ver arriba), **minimizada**, o simplemente detrás. Con
-/// `show()` solo, una minimizada sigue minimizada.
-pub fn traer_al_frente<R: Runtime>(app: &AppHandle<R>) {
-    let Some(ventana) = app.get_webview_window(VENTANA) else {
-        // No hay ventana que traer. Pasa si se cerró; no hay nada que hacer, y
-        // desde luego no abrir una nueva sin que nadie la haya pedido.
-        return;
-    };
-
-    // Cada uno por separado, y ninguno frena al siguiente: que no se pueda
-    // desminimizar no es motivo para no intentar mostrarla. `set_focus` se
-    // llama igual aunque en Wayland no alcance (ver `pedir_al_frente`): en
-    // otros compositores sí funciona y no cuesta nada.
-    if let Err(error) = ventana.unminimize() {
-        eprintln!("[ventana] no se pudo desminimizar: {error}");
-    }
-    if let Err(error) = ventana.show() {
-        eprintln!("[ventana] no se pudo mostrar: {error}");
-    }
-    if let Err(error) = ventana.set_focus() {
-        eprintln!("[ventana] no se pudo enfocar: {error}");
-    }
-
-    // Lo que hace el trabajo de verdad en Wayland: el pedido al escritorio.
-    tauri::async_runtime::spawn(pedir_al_frente());
-}
-
 /// Le pide al escritorio que traiga esta ventana al frente.
+///
+/// La invoca la clausura del plugin de instancia única (ver `lib.rs`): cuando
+/// alguien abre el calendario por segunda vez, en vez de un proceso más con su
+/// propia ventana —otro WebKit de ~150 MB con otra copia del mismo mes— se
+/// levanta el que ya estaba. Es también lo que hace que el botón «Abrir» del
+/// aviso de calendario nuevo de `vasak-accounts-sync` sirva: sin esto, cada
+/// aviso atendido dejaría una ventana más en el escritorio.
 ///
 /// En Wayland una aplicación **no puede** traerse sola al frente: es a
 /// propósito, para que ninguna te robe el foco. `set_focus()` termina en un
@@ -124,8 +94,8 @@ pub fn traer_al_frente<R: Runtime>(app: &AppHandle<R>) {
 /// Va **sin esperar respuesta**: ese servicio no contesta ninguno de sus
 /// métodos, y una llamada normal se quedaría colgada hasta que venciera el plazo
 /// de D-Bus. Si el escritorio no está corriendo, no pasa nada: la ventana ya se
-/// mostró, sólo que puede quedar detrás.
-async fn pedir_al_frente() {
+/// mostró (lo hace la clausura antes de llamar acá), sólo que puede quedar detrás.
+pub(crate) async fn pedir_al_frente() {
     let conexion = match zbus::Connection::session().await {
         Ok(c) => c,
         Err(e) => {
@@ -235,22 +205,6 @@ mod tests {
             "la red ({}) tiene que dejarle al montaje al menos tanto como al \
              backend ({plazo_frontend} ms), y le deja {margen}",
             super::PLAZO_MS
-        );
-    }
-
-    #[test]
-    fn la_segunda_invocacion_trae_al_frente_en_vez_de_abrir_otra_ventana() {
-        // Si se saca el plugin, compila igual y cada «abrir» deja un proceso y
-        // una ventana más. Esto ata el registro del plugin con la llamada que
-        // levanta la ventana que ya existe.
-        let lib = include_str!("lib.rs");
-        assert!(
-            lib.contains("tauri_plugin_single_instance::init"),
-            "lib.rs tiene que registrar el plugin de instancia única"
-        );
-        assert!(
-            lib.contains("ventana::traer_al_frente"),
-            "la segunda invocación tiene que traer al frente la ventana existente"
         );
     }
 
