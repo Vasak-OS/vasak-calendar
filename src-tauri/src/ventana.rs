@@ -39,10 +39,6 @@ const PLAZO_MS: u64 = 15_000;
 /// declarada sin `label`, y la misma que nombra `capabilities/default.json`.
 const VENTANA: &str = "main";
 
-/// Cómo nombra el compositor a esta ventana: el pedido al escritorio lleva este
-/// identificador para que sepa a qué ventana traer al frente.
-const APP_ID: &str = "vasak-calendar";
-
 /// Muestra la ventana si el frontend no llegó a pedirlo.
 pub fn mostrar_aunque_el_frontend_falle<R: Runtime>(app: AppHandle<R>) {
     std::thread::spawn(move || {
@@ -73,61 +69,6 @@ pub fn mostrar_aunque_el_frontend_falle<R: Runtime>(app: AppHandle<R>) {
     });
 }
 
-/// Le pide al escritorio que traiga esta ventana al frente.
-///
-/// La invoca la clausura del plugin de instancia única (ver `lib.rs`): cuando
-/// alguien abre el calendario por segunda vez, en vez de un proceso más con su
-/// propia ventana —otro WebKit de ~150 MB con otra copia del mismo mes— se
-/// levanta el que ya estaba. Es también lo que hace que el botón «Abrir» del
-/// aviso de calendario nuevo de `vasak-accounts-sync` sirva: sin esto, cada
-/// aviso atendido dejaría una ventana más en el escritorio.
-///
-/// En Wayland una aplicación **no puede** traerse sola al frente: es a
-/// propósito, para que ninguna te robe el foco. `set_focus()` termina en un
-/// `present()` de GTK que el compositor ignora sin un token de activación, y una
-/// segunda invocación lanzada desde una terminal no tiene ninguno que pasar.
-///
-/// El único que puede es el compositor, y de todo el escritorio el único que le
-/// habla es vasak-desktop. Así que se le pide a él, por `PresentApp`. Es el mismo
-/// mensaje que usan `vasak-settings` y `vasak-text`.
-///
-/// Va **sin esperar respuesta**: ese servicio no contesta ninguno de sus
-/// métodos, y una llamada normal se quedaría colgada hasta que venciera el plazo
-/// de D-Bus. Si el escritorio no está corriendo, no pasa nada: la ventana ya se
-/// mostró (lo hace la clausura antes de llamar acá), sólo que puede quedar detrás.
-pub(crate) async fn pedir_al_frente() {
-    let conexion = match zbus::Connection::session().await {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("[ventana] sin bus de sesión para pedir el frente: {e}");
-            return;
-        }
-    };
-
-    match present_app_message() {
-        Ok(mensaje) => {
-            if let Err(e) = conexion.send(&mensaje).await {
-                eprintln!("[ventana] no se pudo pedir traer la ventana al frente: {e}");
-            }
-        }
-        Err(e) => eprintln!("[ventana] no se pudo armar el pedido de traer al frente: {e}"),
-    }
-}
-
-/// El pedido `PresentApp` al escritorio, sin mandarlo: separado para poder probar
-/// que va sin esperar respuesta y sin arrancar el escritorio.
-fn present_app_message() -> zbus::Result<zbus::message::Message> {
-    zbus::message::Message::method_call("/org/vasak/os/Desktop", "PresentApp")
-        .and_then(|b| b.destination("org.vasak.os.Desktop"))
-        .and_then(|b| b.interface("org.vasak.os.Desktop"))
-        .and_then(|b| b.with_flags(zbus::message::Flags::NoReplyExpected))
-        // Y sin arrancar el escritorio si no está: abrir el calendario no tiene
-        // por qué encenderlo. `NoReplyExpected` no evita esa activación, hace
-        // falta decirlo aparte.
-        .and_then(|b| b.with_flags(zbus::message::Flags::NoAutoStart))
-        .and_then(|b| b.build(&(APP_ID,)))
-}
-
 #[cfg(test)]
 mod tests {
     //! El arreglo son tres piezas en tres archivos distintos y ninguna sirve
@@ -137,9 +78,6 @@ mod tests {
     //! vuelve a destellar, o peor, no abre nunca. Esto las ata.
 
     use serde_json::Value;
-    use zbus::message::Flags;
-
-    use super::{present_app_message, APP_ID};
 
     fn json(texto: &str) -> Value {
         serde_json::from_str(texto).expect("el archivo tiene que ser JSON válido")
@@ -206,30 +144,5 @@ mod tests {
              backend ({plazo_frontend} ms), y le deja {margen}",
             super::PLAZO_MS
         );
-    }
-
-    #[test]
-    fn el_pedido_al_frente_va_al_escritorio_sin_respuesta_ni_arranque() {
-        let mensaje = present_app_message().expect("el pedido se arma");
-        let cabecera = mensaje.header();
-        assert_eq!(
-            cabecera.destination().map(|d| d.as_str()),
-            Some("org.vasak.os.Desktop")
-        );
-        assert_eq!(
-            cabecera.interface().map(|i| i.as_str()),
-            Some("org.vasak.os.Desktop")
-        );
-        assert_eq!(cabecera.member().map(|m| m.as_str()), Some("PresentApp"));
-        assert_eq!(
-            cabecera.path().map(|p| p.as_str()),
-            Some("/org/vasak/os/Desktop")
-        );
-        let banderas = cabecera.primary().flags();
-        assert!(banderas.contains(Flags::NoReplyExpected));
-        assert!(banderas.contains(Flags::NoAutoStart));
-        let (id,): (String,) = mensaje.body().deserialize().expect("cuerpo (s)");
-        assert_eq!(id, APP_ID);
-        assert_eq!(id, "vasak-calendar");
     }
 }

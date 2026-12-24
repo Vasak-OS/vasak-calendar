@@ -14,6 +14,7 @@ mod comandos;
 mod commands;
 mod cuentas;
 mod dav;
+mod instancia_unica;
 mod locales;
 mod recurrence;
 mod reloj;
@@ -23,8 +24,6 @@ mod store_access;
 mod test_bus;
 mod ventana;
 mod zonas;
-
-use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -56,21 +55,7 @@ pub fn run() {
         // instalar el gancho de pánico, y a cambio se conserva la garantía de
         // que un pánico durante el arranque deja rastro.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            // La segunda invocación sólo trae al frente la ventana que ya está
-            // y sale. No rutea ningún argumento: calendar todavía no abre
-            // archivos por línea de órdenes (ni `.ics` ni una fecha), así que
-            // eso queda para un cambio aparte dentro de Vasak-OS/.github#60.
-            let Some(ventana) = app.get_webview_window("main") else {
-                return;
-            };
-            // Cada paso por separado y ninguno frena al siguiente: la ventana
-            // puede estar oculta, minimizada o sólo detrás. `set_focus` se llama
-            // igual aunque en Wayland no alcance (ver `ventana::pedir_al_frente`):
-            // en otros compositores sí funciona.
-            let _ = ventana.unminimize();
-            let _ = ventana.show();
-            let _ = ventana.set_focus();
-            tauri::async_runtime::spawn(ventana::pedir_al_frente());
+            instancia_unica::traer_al_frente(app);
         }))
         .plugin(tauri_plugin_vsk_contextual_menu::init())
         .plugin(tauri_plugin_config_manager::init())
