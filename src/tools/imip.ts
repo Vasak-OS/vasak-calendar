@@ -121,6 +121,49 @@ interface ParsedVevent {
 }
 
 /**
+ * El estado que se arrastra al recorrer el `VCALENDAR`: la pila de componentes
+ * abiertos, el `METHOD` visto, las propiedades del primer `VEVENT` ya cerrado
+ * (`captured`) y las del que está abierto (`current`).
+ */
+interface ScanState {
+	stack: string[];
+	method: string;
+	captured: IcalProperty[] | null;
+	current: IcalProperty[] | null;
+}
+
+/** Abre un componente; si es el primer `VEVENT`, empieza a juntar sus propiedades. */
+function openComponent(state: ScanState, property: IcalProperty): void {
+	state.stack.push(property.value.trim().toUpperCase());
+	if (state.stack.at(-1) === 'VEVENT' && state.captured === null) {
+		state.current = [];
+	}
+}
+
+/** Cierra un componente; al cerrar el primer `VEVENT`, fija lo que juntó. */
+function closeComponent(state: ScanState): void {
+	if (state.stack.at(-1) === 'VEVENT' && state.current !== null) {
+		state.captured = state.current;
+		state.current = null;
+	}
+	state.stack.pop();
+}
+
+/**
+ * Una propiedad que no es `BEGIN`/`END`: el `METHOD` cuenta sólo al nivel del
+ * `VCALENDAR`, y lo demás sólo si estamos directamente dentro del primer
+ * `VEVENT` (un `VALARM` anidado deja la pila en `VALARM` y no entra).
+ */
+function collectProperty(state: ScanState, property: IcalProperty): void {
+	const top = state.stack.at(-1);
+	if (top === 'VCALENDAR' && property.name === 'METHOD' && !state.method) {
+		state.method = property.value.trim().toUpperCase();
+	} else if (top === 'VEVENT' && state.current !== null) {
+		state.current.push(property);
+	}
+}
+
+/**
  * Recorre el `VCALENDAR` y saca el `METHOD` y las propiedades del **primer**
  * `VEVENT`.
  *
@@ -129,44 +172,24 @@ interface ParsedVevent {
  * cuentan. Devuelve `null` si no hay un `VEVENT` que leer.
  */
 function parseVevent(raw: string): ParsedVevent | null {
-	const stack: string[] = [];
-	let method = '';
-	let captured: IcalProperty[] | null = null;
-	let current: IcalProperty[] | null = null;
+	const state: ScanState = { stack: [], method: '', captured: null, current: null };
 	for (const line of unfold(raw)) {
 		const property = parseLine(line);
 		if (!property) {
 			continue;
 		}
 		if (property.name === 'BEGIN') {
-			const component = property.value.trim().toUpperCase();
-			stack.push(component);
-			if (component === 'VEVENT' && captured === null) {
-				current = [];
-			}
-			continue;
-		}
-		if (property.name === 'END') {
-			const component = property.value.trim().toUpperCase();
-			if (component === 'VEVENT' && current !== null && captured === null) {
-				captured = current;
-				current = null;
-			}
-			stack.pop();
-			continue;
-		}
-		const top = stack[stack.length - 1];
-		if (top === 'VCALENDAR' && property.name === 'METHOD' && !method) {
-			method = property.value.trim().toUpperCase();
-		}
-		if (top === 'VEVENT' && current !== null) {
-			current.push(property);
+			openComponent(state, property);
+		} else if (property.name === 'END') {
+			closeComponent(state);
+		} else {
+			collectProperty(state, property);
 		}
 	}
-	if (captured === null) {
+	if (state.captured === null) {
 		return null;
 	}
-	return { method, props: captured };
+	return { method: state.method, props: state.captured };
 }
 
 /** La primera propiedad con ese nombre, o `undefined`. */
@@ -316,8 +339,8 @@ export function buildReply(
 	if (recurrence) {
 		lines.push(renderProp('RECURRENCE-ID', recurrence.params, recurrence.value));
 	}
-	lines.push(renderProp('ORGANIZER', organizer.params, organizer.value));
 	lines.push(
+		renderProp('ORGANIZER', organizer.params, organizer.value),
 		renderProp('ATTENDEE', replyAttendeeParams(attendee.params, partstat), attendee.value)
 	);
 	const summary = first(props, 'SUMMARY');
@@ -328,11 +351,13 @@ export function buildReply(
 	if (start) {
 		lines.push(renderProp('DTSTART', start.params, start.value));
 	}
-	lines.push(renderProp('SEQUENCE', [], String(sequenceOf(props))));
-	lines.push(renderProp('DTSTAMP', [], stampUtc(now)));
-	lines.push('REQUEST-STATUS:2.0;Success');
-	lines.push('END:VEVENT');
-	lines.push('END:VCALENDAR');
+	lines.push(
+		renderProp('SEQUENCE', [], String(sequenceOf(props))),
+		renderProp('DTSTAMP', [], stampUtc(now)),
+		'REQUEST-STATUS:2.0;Success',
+		'END:VEVENT',
+		'END:VCALENDAR'
+	);
 
 	return `${lines.map(foldLine).join('\r\n')}\r\n`;
 }
