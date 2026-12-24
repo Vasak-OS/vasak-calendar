@@ -43,6 +43,19 @@ pub fn run() {
         // arranca otro plugin es de los más probables y de los que menos rastro
         // dejan — sin esto, sólo queda un volcado de núcleo sin símbolos.
         .plugin(tauri_plugin_vsk_journal::init())
+        // **Una sola ventana de calendario, siempre.** Abrir la aplicación
+        // estando ya abierta levanta la que hay en vez de dejar otra al lado:
+        // sin esto, cada «Abrir» del aviso de calendario nuevo que muestra
+        // `vasak-accounts-sync` apilaría un segundo backend entero —otro WebKit
+        // con otra copia del mismo mes— en el escritorio.
+        //
+        // Va **después** del diario y no primero, que es lo que recomienda el
+        // plugin: lo único que hace una segunda instancia antes de morirse es
+        // instalar el gancho de pánico, y a cambio se conserva la garantía de
+        // que un pánico durante el arranque deja rastro.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            ventana::traer_al_frente(app);
+        }))
         .plugin(tauri_plugin_vsk_contextual_menu::init())
         .plugin(tauri_plugin_config_manager::init())
         .plugin(tauri_plugin_vicons::init())
