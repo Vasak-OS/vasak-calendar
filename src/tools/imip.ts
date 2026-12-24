@@ -121,80 +121,115 @@ interface ParsedVevent {
 }
 
 /**
- * El estado que se arrastra al recorrer el `VCALENDAR`: la pila de componentes
- * abiertos, el `METHOD` visto, las propiedades del primer `VEVENT` ya cerrado
- * (`captured`) y las del que está abierto (`current`).
+ * El estado al recorrer el **primer** `VCALENDAR`: si ya entramos a él y si lo
+ * vimos cerrar, la pila de componentes abiertos **adentro** del calendario
+ * (`inner`, sin contar al `VCALENDAR`), el `METHOD` de ese calendario, las
+ * propiedades del primer `VEVENT` ya cerrado (`captured`) y las del que está
+ * abierto (`current`), y si el anidamiento vino mal cerrado (`broken`).
  */
 interface ScanState {
-	stack: string[];
+	inCalendar: boolean;
+	calendarClosed: boolean;
+	inner: string[];
 	method: string;
 	captured: IcalProperty[] | null;
 	current: IcalProperty[] | null;
+	broken: boolean;
+}
+
+/** El nombre del componente de una línea `BEGIN:`/`END:`, en mayúsculas. */
+function componentOf(property: IcalProperty): string {
+	return property.value.trim().toUpperCase();
 }
 
 /**
- * Abre un componente; si es el primer `VEVENT` **colgado directamente de un
- * `VCALENDAR`**, empieza a juntar sus propiedades.
- *
- * Se exige el `VCALENDAR` como padre a propósito: un `VEVENT` suelto —fuera de
- * todo calendario, o después de uno ya cerrado— no es una invitación, y tomarlo
- * como tal mostraría un evento que el calendario no contiene (decisión 2).
+ * Abre un componente dentro del calendario; si es el primer `VEVENT` colgado
+ * directamente del `VCALENDAR`, empieza a juntar sus propiedades.
  */
-function openComponent(state: ScanState, property: IcalProperty): void {
-	const parent = state.stack.at(-1);
-	state.stack.push(property.value.trim().toUpperCase());
-	if (state.stack.at(-1) === 'VEVENT' && parent === 'VCALENDAR' && state.captured === null) {
+function openComponent(state: ScanState, component: string): void {
+	if (state.inner.length === 0 && component === 'VEVENT' && state.captured === null) {
 		state.current = [];
 	}
+	state.inner.push(component);
 }
 
-/** Cierra un componente; al cerrar el primer `VEVENT`, fija lo que juntó. */
-function closeComponent(state: ScanState): void {
-	if (state.stack.at(-1) === 'VEVENT' && state.current !== null) {
-		state.captured = state.current;
+/**
+ * Cierra un componente dentro del calendario. Devuelve `true` cuando hay que
+ * frenar el recorrido: al cerrar el `VCALENDAR` (listo), o ante un cierre que no
+ * corresponde al componente abierto (`broken`, anidamiento inválido). Al cerrar
+ * bien el primer `VEVENT`, fija lo que juntó.
+ */
+function closeComponent(state: ScanState, component: string): boolean {
+	if (component === 'VCALENDAR' && state.inner.length === 0) {
+		state.calendarClosed = true;
+		return true;
+	}
+	if (state.inner.pop() !== component) {
+		state.broken = true;
+		return true;
+	}
+	if (component === 'VEVENT' && state.current !== null) {
+		if (state.captured === null) {
+			state.captured = state.current;
+		}
 		state.current = null;
 	}
-	state.stack.pop();
+	return false;
 }
 
 /**
  * Una propiedad que no es `BEGIN`/`END`: el `METHOD` cuenta sólo al nivel del
- * `VCALENDAR`, y lo demás sólo si estamos directamente dentro del primer
- * `VEVENT` (un `VALARM` anidado deja la pila en `VALARM` y no entra).
+ * calendario (venga antes o después del evento), y lo demás sólo si estamos
+ * directamente dentro del primer `VEVENT` (un `VALARM` anidado no entra).
  */
 function collectProperty(state: ScanState, property: IcalProperty): void {
-	const top = state.stack.at(-1);
-	if (top === 'VCALENDAR' && property.name === 'METHOD' && !state.method) {
+	if (state.inner.length === 0 && property.name === 'METHOD' && !state.method) {
 		state.method = property.value.trim().toUpperCase();
-	} else if (top === 'VEVENT' && state.current !== null) {
+	} else if (state.inner.length === 1 && state.inner[0] === 'VEVENT' && state.current !== null) {
 		state.current.push(property);
 	}
 }
 
 /**
- * Recorre el `VCALENDAR` y saca el `METHOD` y las propiedades del **primer**
- * `VEVENT`.
+ * Saca el `METHOD` y las propiedades del **primer** `VEVENT` del **primer**
+ * `VCALENDAR` bien cerrado.
  *
- * Se lleva sólo las propiedades que están directamente dentro de ese `VEVENT`:
- * un `VALARM` anidado o un segundo `VEVENT` (una repetición redefinida) no
- * cuentan. Devuelve `null` si no hay un `VEVENT` que leer.
+ * Se mira un solo calendario a propósito: así el `METHOD` y el evento salen
+ * siempre del mismo, y un `VEVENT` suelto —fuera de todo calendario, en un
+ * segundo calendario, o tras uno ya cerrado— no es una invitación. Un cierre que
+ * no corresponde (anidamiento inválido) o un calendario sin cerrar tampoco
+ * cuentan: ante un cuerpo torcido se muestra nada, no algo inventado (decisión
+ * 2). Un `VALARM` anidado o un segundo `VEVENT` del mismo calendario no aportan
+ * propiedades. Devuelve `null` si no hay un `VEVENT` que leer.
  */
 function parseVevent(raw: string): ParsedVevent | null {
-	const state: ScanState = { stack: [], method: '', captured: null, current: null };
+	const state: ScanState = {
+		inCalendar: false,
+		calendarClosed: false,
+		inner: [],
+		method: '',
+		captured: null,
+		current: null,
+		broken: false,
+	};
 	for (const line of unfold(raw)) {
 		const property = parseLine(line);
 		if (!property) {
 			continue;
 		}
-		if (property.name === 'BEGIN') {
-			openComponent(state, property);
+		if (!state.inCalendar) {
+			state.inCalendar = property.name === 'BEGIN' && componentOf(property) === 'VCALENDAR';
+		} else if (property.name === 'BEGIN') {
+			openComponent(state, componentOf(property));
 		} else if (property.name === 'END') {
-			closeComponent(state);
+			if (closeComponent(state, componentOf(property))) {
+				break;
+			}
 		} else {
 			collectProperty(state, property);
 		}
 	}
-	if (state.captured === null) {
+	if (state.broken || !state.calendarClosed || state.captured === null) {
 		return null;
 	}
 	return { method: state.method, props: state.captured };
