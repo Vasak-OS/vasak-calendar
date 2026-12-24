@@ -9,11 +9,12 @@
 //! La segunda invocación —la aplicación ya abierta— la atiende la clausura del
 //! plugin `single-instance` (ver `lib.rs`): corre **dentro del proceso vivo**,
 //! trae la ventana al frente con [`crate::instancia_unica`] y, si venía un
-//! `.ics`, emite [`EVENTO`]. El arranque en frío no puede emitir —cuando el
-//! programa lee sus argumentos el WebView todavía no existe, así que el evento
-//! iría a nadie—, así que guarda el suyo en [`AperturaPendiente`] y la ventana
-//! lo viene a buscar cuando está lista. Es el mismo patrón que el `mailto:` de
-//! vasak-mail.
+//! `.ics`, lo **encola** en [`AperturaPendiente`] y avisa con [`EVENTO`]. El
+//! arranque en frío sólo encola —cuando el programa lee sus argumentos el
+//! WebView todavía no existe—. En los dos casos la ventana lo viene a buscar con
+//! [`tomar_ics_pendiente`], que vacía la cola: así un aviso que llega antes de
+//! que el frontend escuche no se pierde, y lo que se entregó no se abre dos
+//! veces. Misma idea que el `mailto:` de vasak-mail.
 //!
 //! **No se guarda el evento solo.** Lo que se abre es un alta para que la persona
 //! lo revise y elija el calendario: el archivo lo escribió cualquiera y el alta
@@ -21,6 +22,7 @@
 //! iCalendar se reutiliza de [`crate::caldav`]; acá sólo se arma el borrador que
 //! el frontend trata como un `CalendarEvent`.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -29,7 +31,13 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::caldav;
 
-/// El evento con el que se le avisa a la ventana que abra un alta.
+/// El evento con el que se le avisa a la ventana que hay un `.ics` para abrir.
+///
+/// Va **sin carga útil**: es sólo un aviso de «vení a buscar lo que haya». El
+/// `.ics` se entrega por [`tomar_ics_pendiente`], que vacía la cola de una. Así
+/// el mismo camino sirve para el arranque en frío y para la segunda invocación,
+/// y un aviso que llega antes de que el frontend escuche no pierde nada: la cola
+/// lo guarda hasta que lo drenen.
 pub const EVENTO: &str = "abrir-ics";
 
 /// Un alta pedida desde afuera, con un `.ics`.
@@ -65,8 +73,12 @@ pub fn ruta_desde_argumento(arg: &str, base: &Path) -> Option<PathBuf> {
     if let Some(resto) = arg.strip_prefix("file://") {
         // `file://localhost/x` y `file:///x` dan los dos `/x`.
         let resto = resto.strip_prefix("localhost").unwrap_or(resto);
-        // El gestor codifica los espacios como `%20`: acá sí se decodifica.
-        return Some(PathBuf::from(decodificar(resto)));
+        // El gestor codifica los espacios como `%20`: acá sí se decodifica. Y la
+        // ruta se arma de los **bytes** decodificados, no de un `String`: en
+        // Linux una ruta es cualquier secuencia de bytes, y pasarla por UTF-8
+        // cambiaría un nombre en otra codificación por el carácter de reemplazo
+        // y la ruta dejaría de existir.
+        return Some(ruta_de_bytes(&decodificar(resto)));
     }
 
     // Una ruta pelada no se decodifica: en una terminal `%20` es literal.
@@ -193,37 +205,51 @@ fn texto_extra(ical: &str) -> (String, String) {
     )
 }
 
-/// El `.ics` del arranque, hasta que el frontend lo venga a buscar.
+/// Los `.ics` que llegaron y todavía no recogió el frontend.
 ///
-/// Un `Mutex` envenenado no tira la aplicación: si el lock falla, no hay evento
+/// Es una **cola**, no un solo hueco, por dos motivos. Uno: un aviso emitido
+/// antes de que el frontend registre su `listen` no llega a nadie —pasa en el
+/// arranque y en una segunda invocación que gana la carrera—, así que lo que se
+/// abre se guarda acá y no se pierde; la ventana lo viene a buscar cuando está
+/// lista. Dos: dos `.ics` abiertos casi a la vez no se pisan, se encolan y se
+/// atienden los dos. Se vacía de una con [`drenar`]: como el que la vacía se la
+/// lleva entera, un drenaje del arranque y otro de un aviso no entregan el mismo
+/// evento dos veces.
+///
+/// Un `Mutex` envenenado no tira la aplicación: si el lock falla, no hay nada
 /// pendiente y se sigue como si no se hubiera abierto ninguno.
 #[derive(Default)]
-pub struct AperturaPendiente(Mutex<Option<EventoImportado>>);
+pub struct AperturaPendiente(Mutex<VecDeque<EventoImportado>>);
 
 impl AperturaPendiente {
-    fn guardar(&self, evento: EventoImportado) {
-        if let Ok(mut guardado) = self.0.lock() {
-            *guardado = Some(evento);
+    fn encolar(&self, evento: EventoImportado) {
+        if let Ok(mut cola) = self.0.lock() {
+            cola.push_back(evento);
         }
     }
 
-    fn tomar(&self) -> Option<EventoImportado> {
-        self.0.lock().ok().and_then(|mut guardado| guardado.take())
+    fn drenar(&self) -> Vec<EventoImportado> {
+        self.0
+            .lock()
+            .map(|mut cola| cola.drain(..).collect())
+            .unwrap_or_default()
     }
 }
 
-/// Guarda el `.ics` con el que se abrió la aplicación, si hubo uno.
+/// Encola el `.ics` con el que se abrió la aplicación, si hubo uno.
 pub fn guardar_el_del_arranque<R: Runtime>(app: &AppHandle<R>) {
     let base = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     if let Some(evento) = primer_ics(std::env::args().skip(1), &base).and_then(|ruta| leer(&ruta)) {
-        app.state::<AperturaPendiente>().guardar(evento);
+        app.state::<AperturaPendiente>().encolar(evento);
     }
 }
 
 /// Atiende el `.ics` de una segunda invocación.
 ///
-/// Acá se emite y no se guarda: la ventana ya existe y está escuchando, igual
-/// que `mailto::atender` de vasak-mail. Así un clic no abre dos altas.
+/// Se **encola y se avisa**: guardado, no se pierde si el frontend todavía no
+/// registró su `listen` (la carrera de arranque); el aviso hace que lo drene ya
+/// mismo si sí. El aviso no lleva el evento —lo entrega [`tomar_ics_pendiente`]
+/// al vaciar la cola—, así que un drenaje no abre dos altas por el mismo `.ics`.
 pub fn atender<R: Runtime>(app: &AppHandle<R>, argv: &[String], cwd: &Path) {
     let Some(evento) =
         primer_ics(argv.iter().skip(1).map(|s| s.as_str()), cwd).and_then(|ruta| leer(&ruta))
@@ -231,7 +257,8 @@ pub fn atender<R: Runtime>(app: &AppHandle<R>, argv: &[String], cwd: &Path) {
         return;
     };
 
-    if let Err(error) = app.emit(EVENTO, evento) {
+    app.state::<AperturaPendiente>().encolar(evento);
+    if let Err(error) = app.emit(EVENTO, ()) {
         eprintln!("[apertura] no se pudo avisar a la ventana del .ics: {error}");
     }
 }
@@ -242,21 +269,23 @@ fn leer(ruta: &Path) -> Option<EventoImportado> {
     evento_de_ics(&contenido)
 }
 
-/// El `.ics` pendiente del arranque, que la ventana viene a buscar cuando está
-/// lista. Lo devuelve una sola vez.
+/// Los `.ics` pendientes, que la ventana viene a buscar al montar y en cada
+/// aviso. Vacía la cola: lo que devuelve, ya no vuelve a devolverse.
 #[tauri::command]
-pub fn tomar_ics_pendiente(app: tauri::AppHandle) -> Option<EventoImportado> {
-    app.state::<AperturaPendiente>().tomar()
+pub fn tomar_ics_pendiente(app: tauri::AppHandle) -> Vec<EventoImportado> {
+    app.state::<AperturaPendiente>().drenar()
 }
 
-/// Deshace la codificación por ciento de la parte de ruta de un `file://`.
+/// Deshace la codificación por ciento de la parte de ruta de un `file://`, en
+/// **bytes**.
 ///
-/// Lo que no es una secuencia válida se deja tal cual en vez de descartarse: un
-/// `%` suelto no puede ser motivo de perder la ruta entera. Y lo que se
-/// decodifica se junta como bytes y recién ahí se lee como UTF-8, porque un
-/// carácter acentuado son dos secuencias `%XX` y leerlas de a una daría dos
-/// mitades que no son nada.
-fn decodificar(texto: &str) -> String {
+/// Devuelve bytes y no texto a propósito: una ruta de Linux es una secuencia de
+/// bytes cualquiera, y `%C3%A9` o `%FF` pueden ser un nombre válido que no es
+/// UTF-8. Leerlo como texto acá lo rompería; se arma la ruta de los bytes tal
+/// cual (ver [`ruta_de_bytes`]). Lo que no es una secuencia `%XX` válida —un `%`
+/// suelto— se deja tal cual en vez de descartarse: no puede ser motivo de perder
+/// la ruta entera.
+fn decodificar(texto: &str) -> Vec<u8> {
     let bytes = texto.as_bytes();
     let mut salida: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -275,7 +304,23 @@ fn decodificar(texto: &str) -> String {
         i += 1;
     }
 
-    String::from_utf8_lossy(&salida).into_owned()
+    salida
+}
+
+/// Una ruta a partir de bytes crudos, sin pasar por UTF-8.
+///
+/// En Linux el `OsStr` de una ruta son esos mismos bytes, así que un nombre en
+/// otra codificación llega intacto. (En un sistema que no es Unix no hay esa
+/// correspondencia y se cae a UTF-8 con reemplazo, pero el escritorio es Linux.)
+#[cfg(unix)]
+fn ruta_de_bytes(bytes: &[u8]) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+}
+
+#[cfg(not(unix))]
+fn ruta_de_bytes(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
 #[cfg(test)]
@@ -410,6 +455,48 @@ mod tests {
             ruta_desde_argumento("file:///tmp/a%20", &base()),
             Some(PathBuf::from("/tmp/a "))
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn una_ruta_file_que_no_es_utf8_conserva_sus_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+        let ruta = ruta_desde_argumento("file:///tmp/x%FFy.ics", &base()).unwrap();
+        let bytes = ruta.as_os_str().as_bytes();
+        assert_eq!(bytes, b"/tmp/x\xFFy.ics");
+        // El byte no se convierte en el carácter de reemplazo (U+FFFD).
+        assert!(!bytes.windows(3).any(|w| w == [0xEF, 0xBF, 0xBD]));
+    }
+
+    // ---- la cola de pendientes ----
+
+    fn evento(uid: &str) -> EventoImportado {
+        EventoImportado {
+            uid: uid.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn la_cola_pendiente_arranca_vacia() {
+        assert!(AperturaPendiente::default().drenar().is_empty());
+    }
+
+    #[test]
+    fn la_cola_entrega_los_ics_en_el_orden_en_que_llegaron() {
+        let cola = AperturaPendiente::default();
+        cola.encolar(evento("a"));
+        cola.encolar(evento("b"));
+        let uids: Vec<String> = cola.drenar().into_iter().map(|e| e.uid).collect();
+        assert_eq!(uids, ["a", "b"]);
+    }
+
+    #[test]
+    fn drenar_vacia_la_cola_y_un_ics_no_se_entrega_dos_veces() {
+        let cola = AperturaPendiente::default();
+        cola.encolar(evento("a"));
+        assert_eq!(cola.drenar().len(), 1);
+        assert!(cola.drenar().is_empty());
     }
 
     // ---- primer_ics ----

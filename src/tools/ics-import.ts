@@ -7,6 +7,15 @@
 import type { EventFormState } from '@/tools/event-form';
 import { isoToDatePicker, isoToDateTimePicker } from '@/tools/ical-date';
 
+/**
+ * Dónde va un `.ics` entrante: se abre ya si no hay ningún diálogo abierto, o
+ * espera en la cola si lo hay. No se pisa lo que la persona tiene abierto —un
+ * evento a medio editar, u otro import—: se abre cuando ese diálogo se cierra.
+ */
+export function destinoDeImport(dialogoAbierto: boolean): 'abrir' | 'encolar' {
+	return dialogoAbierto ? 'encolar' : 'abrir';
+}
+
 /** Un evento leído de un `.ics` abierto por argumento (ver el backend `apertura.rs`). */
 export interface ImportedEvent {
 	uid: string;

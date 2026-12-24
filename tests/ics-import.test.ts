@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { type ImportedEvent, importToFormState } from '../src/tools/ics-import';
+import { destinoDeImport, type ImportedEvent, importToFormState } from '../src/tools/ics-import';
 
 function imported(overrides: Partial<ImportedEvent> = {}): ImportedEvent {
 	return {
@@ -71,5 +71,15 @@ describe('importToFormState', () => {
 		expect(form.location).toBe('Sala 2');
 		expect(form.description).toBe('Traer el informe');
 		expect(form.categories).toBe('');
+	});
+});
+
+describe('destinoDeImport', () => {
+	test('con un diálogo abierto el import espera en la cola y no lo pisa', () => {
+		expect(destinoDeImport(true)).toBe('encolar');
+	});
+
+	test('sin diálogo abierto el import se abre enseguida', () => {
+		expect(destinoDeImport(false)).toBe('abrir');
 	});
 });
