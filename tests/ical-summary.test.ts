@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { formatIcalDate, parseIcalCard, unfold } from '../src/tools/ical-summary';
+import { formatIcalDate, parseIcalCard, parseLine, unescapeText, unfold } from '../src/tools/ical-summary';
 
 describe('unfold', () => {
 	test('junta las líneas que siguen con un espacio o una tabulación', () => {
@@ -78,5 +78,36 @@ describe('parseIcalCard', () => {
 
 	test('una línea sin dos puntos no es una propiedad', () => {
 		expect(parseIcalCard('esto no es nada').summary).toBe('');
+	});
+});
+
+describe('parseLine: parámetros entre comillas', () => {
+	test('un CN citado con dos puntos y punto y coma no parte la cabecera', () => {
+		const p = parseLine('ATTENDEE;CN="Equipo: A; B";ROLE=CHAIR:mailto:juan@x.com');
+		expect(p?.name).toBe('ATTENDEE');
+		expect(p?.params).toEqual(['CN="Equipo: A; B"', 'ROLE=CHAIR']);
+		expect(p?.value).toBe('mailto:juan@x.com');
+	});
+
+	test('el valor conserva sus propios dos puntos', () => {
+		expect(parseLine('URL:https://x.com/a')?.value).toBe('https://x.com/a');
+	});
+
+	test('sin dos puntos fuera de comillas no es una propiedad', () => {
+		expect(parseLine('X;CN="a:b"')).toBeNull();
+	});
+});
+
+describe('unescapeText: una sola pasada', () => {
+	test('una barra escapada seguida de n no se vuelve salto de línea', () => {
+		expect(unescapeText('C:\\\\notes')).toBe('C:\\notes');
+	});
+
+	test('los escapes simples siguen andando', () => {
+		expect(unescapeText('a\\nb')).toBe('a\nb');
+		expect(unescapeText('a\\Nb')).toBe('a\nb');
+		expect(unescapeText('a\\,b')).toBe('a,b');
+		expect(unescapeText('a\\;b')).toBe('a;b');
+		expect(unescapeText('a\\\\b')).toBe('a\\b');
 	});
 });

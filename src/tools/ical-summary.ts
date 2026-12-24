@@ -50,27 +50,54 @@ export function unfold(raw: string): string[] {
 }
 
 /** Una propiedad de iCalendar: su nombre en mayúsculas, sus parámetros, su valor. */
-interface IcalProperty {
+export interface IcalProperty {
 	name: string;
 	params: string[];
 	value: string;
 }
 
 /**
+ * Corta una cadena por un carácter, pero **sólo fuera de comillas**.
+ *
+ * iCalendar admite valores de parámetro entre comillas que llevan adentro los
+ * delimitadores —un `CN="Equipo: Juan"` con dos puntos, un `DELEGATED-FROM` con
+ * punto y coma (RFC 5545 §3.1.1 y §3.2)—. Cortar a ciegas por el primer dos
+ * puntos parte el nombre a mitad de un parámetro, y una dirección de asistente
+ * sale mal: por eso el corte respeta las comillas. `limit` corta una sola vez
+ * (para separar la cabecera del valor).
+ */
+function splitOutsideQuotes(text: string, sep: string, limit = Number.POSITIVE_INFINITY): string[] {
+	const parts: string[] = [];
+	let current = '';
+	let inQuote = false;
+	for (const char of text) {
+		if (char === '"') {
+			inQuote = !inQuote;
+		} else if (char === sep && !inQuote && parts.length < limit) {
+			parts.push(current);
+			current = '';
+			continue;
+		}
+		current += char;
+	}
+	parts.push(current);
+	return parts;
+}
+
+/**
  * Parte una línea `NOMBRE;PARAM=VAL:valor` en sus tres partes.
  *
- * El valor arranca en el **primer** dos puntos: un valor puede tener los suyos
- * —una URL, por ejemplo—, pero el nombre y los parámetros no. Devuelve `null`
- * si no hay dos puntos: no es una propiedad con valor.
+ * El valor arranca en el primer dos puntos **que no esté entre comillas**: un
+ * valor puede tener los suyos —una URL, por ejemplo—, y un parámetro entre
+ * comillas también, pero el delimitador real no. Devuelve `null` si no hay un
+ * dos puntos así: no es una propiedad con valor.
  */
-function parseLine(line: string): IcalProperty | null {
-	const colon = line.indexOf(':');
-	if (colon < 0) {
+export function parseLine(line: string): IcalProperty | null {
+	const [head, value] = splitOutsideQuotes(line, ':', 1);
+	if (value === undefined) {
 		return null;
 	}
-	const head = line.slice(0, colon);
-	const value = line.slice(colon + 1);
-	const parts = head.split(';');
+	const parts = splitOutsideQuotes(head, ';');
 	const name = parts[0].toUpperCase();
 	if (!name) {
 		return null;
@@ -79,16 +106,18 @@ function parseLine(line: string): IcalProperty | null {
 }
 
 /**
- * Deshace los escapes del texto de iCalendar: `\\n` es un salto, y `\\,` `\\;`
- * `\\\\` son la coma, el punto y coma y la barra literales. El orden importa:
- * la barra va última para no deshacer lo que las otras acaban de poner.
+ * Deshace los escapes del texto de iCalendar en **una sola pasada**: `\\n` (y
+ * `\\N`) es un salto, y `\\,` `\\;` `\\\\` son la coma, el punto y coma y la
+ * barra literales.
+ *
+ * Una pasada y no cuatro encadenadas porque el orden traicionaba: deshacer
+ * `\\n` antes que `\\\\` hacía que `C:\\notes` —una barra escapada seguida de
+ * una `n`— saliera cortado con un salto de línea en vez de `C:\notes`.
  */
-function unescapeText(value: string): string {
-	return value
-		.replace(/\\n/gi, '\n')
-		.replace(/\\,/g, ',')
-		.replace(/\\;/g, ';')
-		.replace(/\\\\/g, '\\');
+export function unescapeText(value: string): string {
+	return value.replace(/\\([nN,;\\])/g, (_match, char: string) =>
+		char === 'n' || char === 'N' ? '\n' : char
+	);
 }
 
 /**

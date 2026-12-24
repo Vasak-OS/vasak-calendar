@@ -1,0 +1,15 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:plegado-1
+SUMMARY:Un título muy lar
+ go que viene partido
+DESCRIPTION:Primera parte,
+	 segunda parte
+DTSTART:20261215T150000Z
+ORGANIZER:mailto:ana@ejemplo.com
+ATTENDEE;CN=Juan;PARTSTAT=NEEDS-ACTION:mailto:ju
+ an@x.com
+END:VEVENT
+END:VCALENDAR
