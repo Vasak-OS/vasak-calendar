@@ -10,9 +10,8 @@
  * calendario del organizador procesa. El `vasak-accounts-sync` recibe el correo
  * y reconoce el adjunto; acá vive la lógica de calendario: desarmar el
  * `VCALENDAR`, sacar el `VEVENT` para mostrarlo como invitación accionable, y
- * generar el `REPLY` con el `PARTSTAT` que eligió la persona. Todo es texto a
- * texto, puro y probado con fixtures `.ics`, separado de quien lo recibe o lo
- * manda.
+ * generar el `REPLY` con el `PARTSTAT` que eligió la persona. Es texto a texto,
+ * puro y probado con fixtures `.ics`, separado de quien lo recibe o lo manda.
  *
  * ── Honestidad y seguridad (decisión 2) ──────────────────────────────────────
  *
@@ -195,7 +194,7 @@ function collectProperty(state: ScanState, property: IcalProperty): void {
  * `VCALENDAR` bien cerrado.
  *
  * Se mira un solo calendario a propósito: así el `METHOD` y el evento salen
- * siempre del mismo, y un `VEVENT` suelto —fuera de todo calendario, en un
+ * siempre del mismo, y un `VEVENT` suelto —fuera de cualquier calendario, en un
  * segundo calendario, o tras uno ya cerrado— no es una invitación. Un cierre que
  * no corresponde (anidamiento inválido) o un calendario sin cerrar tampoco
  * cuentan: ante un cuerpo torcido se muestra nada, no algo inventado (decisión
@@ -438,6 +437,49 @@ function referencedTimezones(raw: string, properties: (IcalProperty | undefined)
 	return lines;
 }
 
+/** Lo que se va juntando de un bloque `VTIMEZONE`: sus líneas, su anidamiento y su `TZID`. */
+interface ZoneScan {
+	block: string[] | null;
+	depth: number;
+	tzid: string;
+}
+
+/**
+ * Suma una línea al barrido de zonas: abre un bloque al ver `BEGIN:VTIMEZONE`, le
+ * agrega cada línea hasta su `END` (siguiendo los `STANDARD`/`DAYLIGHT` anidados)
+ * y, al cerrarlo, lo guarda bajo su `TZID`.
+ */
+function absorbZoneLine(
+	scan: ZoneScan,
+	line: string,
+	property: IcalProperty | null,
+	zones: Map<string, string[]>
+): void {
+	const name = property?.name;
+	if (scan.block === null) {
+		if (name === 'BEGIN' && property?.value.trim().toUpperCase() === 'VTIMEZONE') {
+			scan.block = [line];
+			scan.depth = 1;
+			scan.tzid = '';
+		}
+		return;
+	}
+	scan.block.push(line);
+	if (name === 'BEGIN') {
+		scan.depth += 1;
+	} else if (name === 'TZID' && scan.depth === 1 && !scan.tzid) {
+		scan.tzid = property?.value.trim() ?? '';
+	} else if (name === 'END') {
+		scan.depth -= 1;
+		if (scan.depth === 0) {
+			if (scan.tzid) {
+				zones.set(scan.tzid, scan.block);
+			}
+			scan.block = null;
+		}
+	}
+}
+
 /**
  * Los bloques `VTIMEZONE` del `VCALENDAR`, por su `TZID`, como líneas ya
  * desplegadas (listas para re-plegar). Se guarda el bloque entero —con sus
@@ -445,34 +487,9 @@ function referencedTimezones(raw: string, properties: (IcalProperty | undefined)
  */
 function collectVtimezones(raw: string): Map<string, string[]> {
 	const zones = new Map<string, string[]>();
-	let block: string[] | null = null;
-	let depth = 0;
-	let tzid = '';
+	const scan: ZoneScan = { block: null, depth: 0, tzid: '' };
 	for (const line of unfold(raw)) {
-		const property = parseLine(line);
-		const name = property?.name;
-		if (block === null) {
-			if (name === 'BEGIN' && property?.value.trim().toUpperCase() === 'VTIMEZONE') {
-				block = [line];
-				depth = 1;
-				tzid = '';
-			}
-			continue;
-		}
-		block.push(line);
-		if (name === 'BEGIN') {
-			depth += 1;
-		} else if (name === 'END') {
-			depth -= 1;
-			if (depth === 0) {
-				if (tzid) {
-					zones.set(tzid, block);
-				}
-				block = null;
-			}
-		} else if (name === 'TZID' && depth === 1 && !tzid) {
-			tzid = property?.value.trim() ?? '';
-		}
+		absorbZoneLine(scan, line, parseLine(line), zones);
 	}
 	return zones;
 }
