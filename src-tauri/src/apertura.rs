@@ -263,8 +263,31 @@ pub fn atender<R: Runtime>(app: &AppHandle<R>, argv: &[String], cwd: &Path) {
     }
 }
 
+/// El tope de lo que se lee de un `.ics`. Una invitación son kilobytes y una
+/// agenda entera, pocos megabytes; más que esto no es una invitación que valga
+/// la pena leer entera en el proceso que tiene la ventana. Se mira el tamaño
+/// antes de leer para no reservar memoria sin límite por un archivo enorme que
+/// alguien abra —a mano o como adjunto—.
+const LIMITE_ICS: u64 = 8 * 1024 * 1024;
+
+/// Si un `.ics` de este tamaño se lee entero o se ignora.
+fn cabe(tamano: u64) -> bool {
+    tamano <= LIMITE_ICS
+}
+
 /// Lee un `.ics` del disco y arma el alta, si se puede.
+///
+/// Se mira el tamaño antes de leer: un archivo más grande que [`LIMITE_ICS`] se
+/// ignora en vez de leerse entero en memoria, que abrir uno enorme no tiene que
+/// poder voltear el proceso de la ventana.
 fn leer(ruta: &Path) -> Option<EventoImportado> {
+    if !cabe(std::fs::metadata(ruta).ok()?.len()) {
+        eprintln!(
+            "[apertura] .ics demasiado grande, se ignora: {}",
+            ruta.display()
+        );
+        return None;
+    }
     let contenido = std::fs::read_to_string(ruta).ok()?;
     evento_de_ics(&contenido)
 }
@@ -700,6 +723,42 @@ mod tests {
         assert_eq!(ev.uid, "a");
         assert_eq!(ev.location, "Uno");
         assert_eq!(ev.description, "");
+    }
+
+    // ---- el tope de tamaño ----
+
+    #[test]
+    fn un_ics_en_el_tope_se_lee_y_uno_mas_grande_se_ignora() {
+        assert!(cabe(LIMITE_ICS), "un archivo justo en el tope se lee");
+        assert!(
+            !cabe(LIMITE_ICS + 1),
+            "un archivo un byte más grande se ignora"
+        );
+        assert!(cabe(0));
+    }
+
+    const ICS_VALIDO: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n\
+        UID:grande\r\nDTSTART:20260915T140000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    #[test]
+    fn un_ics_chico_se_lee_del_disco() {
+        let tmp = Temporal::nuevo();
+        let ruta = tmp.0.join("chico.ics");
+        std::fs::write(&ruta, ICS_VALIDO).unwrap();
+        assert_eq!(leer(&ruta).unwrap().uid, "grande");
+    }
+
+    #[test]
+    fn un_ics_valido_pero_mas_grande_que_el_tope_no_se_lee() {
+        // Es un `.ics` que, leído entero, sí daría un alta: lo único que lo
+        // frena es el tamaño. Se infla con relleno (disperso, no ocupa disco).
+        let tmp = Temporal::nuevo();
+        let ruta = tmp.0.join("enorme.ics");
+        let mut contenido = ICS_VALIDO.as_bytes().to_vec();
+        contenido.resize(LIMITE_ICS as usize + 1, b' ');
+        std::fs::write(&ruta, &contenido).unwrap();
+        assert!(std::fs::metadata(&ruta).unwrap().len() > LIMITE_ICS);
+        assert!(leer(&ruta).is_none());
     }
 
     // ---- la entrada del menú ----
