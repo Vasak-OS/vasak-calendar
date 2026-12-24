@@ -7,10 +7,10 @@
 //! atendido dejaría una ventana más en el escritorio.
 //!
 //! La segunda invocación la atiende la clausura del plugin `single-instance`
-//! (ver `lib.rs`), que corre **dentro del proceso vivo** y llama a
-//! [`traer_al_frente`]. No se rutea ningún argumento: calendar todavía no abre
-//! archivos por línea de órdenes (ni `.ics` ni una fecha), así que eso queda
-//! para un cambio aparte dentro de Vasak-OS/.github#60.
+//! (ver `lib.rs`), que corre **dentro del proceso vivo**. El foco lo hace este
+//! módulo, con [`traer_al_frente`]; el ruteo de un `.ics` abierto por argumento
+//! lo hace [`crate::apertura`], que emite su evento sobre la misma ventana. Las
+//! dos cosas pasan en esa clausura, una después de la otra.
 //!
 //! ── Por qué va en su propio archivo ─────────────────────────────────────────
 //!

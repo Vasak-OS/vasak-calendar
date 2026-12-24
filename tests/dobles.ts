@@ -77,6 +77,9 @@ export async function invoke(comando: string, args?: unknown) {
 	if (comando === 'plugin:i18n|get_locale') return 'es';
 	invocations.push({ command: comando, args });
 	if (failures.has(comando)) throw failures.get(comando);
+	// El comando real siempre devuelve una lista (vacía si no hay nada): sin una
+	// respuesta puesta, el doble no puede contestar `undefined` y romper el montaje.
+	if (comando === 'tomar_ics_pendiente' && !answers.has(comando)) return [];
 	const answer = answers.get(comando);
 	// Una función permite contestar según los argumentos, o demorar la respuesta.
 	return typeof answer === 'function' ? answer(args) : answer;

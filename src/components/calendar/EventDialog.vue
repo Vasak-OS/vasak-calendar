@@ -48,6 +48,7 @@ import {
 } from '@/composables/use-calendario';
 import { buildCreate, buildEdit, type EventFormState, type Partstat } from '@/tools/event-form';
 import { isoToDatePicker, isoToDateTimePicker } from '@/tools/ical-date';
+import { type ImportedEvent, importToFormState } from '@/tools/ics-import';
 import { type CalendarEvent, canEditEvent, isConflict } from '@/tools/mes';
 
 const props = withDefaults(
@@ -60,6 +61,8 @@ const props = withDefaults(
 		zone: string;
 		/** El evento que se está editando o borrando, en modo `edit`. */
 		event?: CalendarEvent | null;
+		/** Un evento de un `.ics` abierto por argumento, para prellenar el alta. */
+		importEvent?: ImportedEvent | null;
 		/** El día que la vista tiene como foco (`AAAA-MM-DD`), para crear ahí. */
 		defaultDay?: string;
 		/** El mensaje de un fallo al escribir, ya traducido, que decide el padre. */
@@ -69,7 +72,7 @@ const props = withDefaults(
 		/** Contesta la invitación; devuelve el mensaje del fallo o `null`. Sin él no hay botones. */
 		respond?: (event: CalendarEvent, partstat: Partstat) => Promise<string | null>;
 	}>(),
-	{ event: null, defaultDay: '', error: '', busy: false, respond: undefined }
+	{ event: null, importEvent: null, defaultDay: '', error: '', busy: false, respond: undefined }
 );
 
 const emit = defineEmits<{
@@ -155,7 +158,7 @@ const title = computed(() =>
 // Al abrirse, arranca el formulario: en blanco para crear (en el día del foco),
 // o con lo que trae el evento para ver/editar.
 watch(
-	() => [props.open, props.event, props.mode] as const,
+	() => [props.open, props.event, props.mode, props.importEvent] as const,
 	([open]) => {
 		if (!open) {
 			return;
@@ -167,12 +170,22 @@ watch(
 		if (props.mode === 'edit' && props.event) {
 			fillFrom(props.event);
 			void loadDetail(props.event.uid);
+		} else if (props.mode === 'create' && props.importEvent) {
+			fillFromImport(props.importEvent);
 		} else {
 			fillBlank();
 		}
 	},
 	{ immediate: true }
 );
+
+/**
+ * Prellena con lo que trae el `.ics`, dejando el calendario en el primero
+ * escribible para que la persona elija; no guarda nada hasta confirmar.
+ */
+function fillFromImport(ev: ImportedEvent) {
+	Object.assign(form, importToFormState(ev, props.zone, props.calendars[0]?.url ?? ''));
+}
 
 /** Arranca el formulario vacío, con un hueco de una hora en el día del foco. */
 function fillBlank() {

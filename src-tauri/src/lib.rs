@@ -9,6 +9,7 @@
 // que se silencia sólo en los tests.
 #![cfg_attr(test, allow(clippy::await_holding_lock))]
 
+mod apertura;
 mod caldav;
 mod comandos;
 mod commands;
@@ -28,6 +29,8 @@ mod zonas;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // El `.ics` del arranque, hasta que el frontend lo venga a buscar.
+        .manage(apertura::AperturaPendiente::default())
         // El idioma de la sesión. **Con la ruta explícita de los catálogos**:
         // el plugin sólo prueba rutas relativas al ejecutable y al directorio
         // de trabajo, y ninguna existe cuando el binario está en /usr/bin. Sin
@@ -54,8 +57,9 @@ pub fn run() {
         // plugin: lo único que hace una segunda instancia antes de morirse es
         // instalar el gancho de pánico, y a cambio se conserva la garantía de
         // que un pánico durante el arranque deja rastro.
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             instancia_unica::traer_al_frente(app);
+            apertura::atender(app, &argv, std::path::Path::new(&cwd));
         }))
         .plugin(tauri_plugin_vsk_contextual_menu::init())
         .plugin(tauri_plugin_config_manager::init())
@@ -80,6 +84,7 @@ pub fn run() {
             comandos::resolve_conflict,
             store_access::request_calendar_access_again,
             reloj::zona_del_sistema,
+            apertura::tomar_ics_pendiente,
             commands::webkit::tune_webview,
         ])
         // El aviso de que la máquina cambió de huso. Va acá y no en la ventana
@@ -90,6 +95,7 @@ pub fn run() {
             // La ventana nace oculta y la muestra el frontend cuando ya tiene los
             // textos y el tema. Esto la muestra igual si el frontend nunca llega:
             // ver `ventana.rs`.
+            apertura::guardar_el_del_arranque(app.handle());
             ventana::mostrar_aunque_el_frontend_falle(app.handle().clone());
             Ok(())
         })

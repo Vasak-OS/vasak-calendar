@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
 import {
 	ActionButton,
@@ -11,7 +13,7 @@ import {
 	ThemeIcon,
 	type TransitionSide,
 } from '@vasakgroup/vue-libvasak';
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import AccountsPanel from '@/components/calendar/AccountsPanel.vue';
 import ColumnsView from '@/components/calendar/ColumnsView.vue';
 import ConflictDialog from '@/components/calendar/ConflictDialog.vue';
@@ -41,6 +43,7 @@ import {
 	weekKeys,
 	weekStartOf,
 } from '@/tools/goals';
+import { destinoDeImport, type ImportedEvent } from '@/tools/ics-import';
 import type { CalendarEvent } from '@/tools/mes';
 import { NARROW_ONLY, type Pane, paneClass, WIDE_ONLY } from '@/tools/narrow-layout';
 import { buildTaskDueChange } from '@/tools/task-grid';
@@ -171,11 +174,51 @@ const dialogEvent = ref<CalendarEvent | null>(null);
 const dialogError = ref('');
 const dialogBusy = ref(false);
 
+/** Tiene que coincidir con el evento que emite el backend al abrir un `.ics`. */
+const EVENTO_ABRIR_ICS = 'abrir-ics';
+/** El `.ics` que está prellenando el alta ahora. */
+const importEvent = ref<ImportedEvent | null>(null);
+/**
+ * Los `.ics` que llegaron con un diálogo ya abierto, esperando turno. No se
+ * pisa lo que la persona tiene abierto —un evento a medio editar, u otro import—:
+ * se encolan y se abren de a uno cuando el diálogo se cierra.
+ */
+const importQueue = ref<ImportedEvent[]>([]);
+let desuscribirIcs: (() => void) | null = null;
+
+// Al cerrar el diálogo se descarta el `.ics` abierto y se atiende el siguiente de
+// la cola, si hay. El próximo alta manual arranca en blanco.
+watch(dialogOpen, (abierto) => {
+	if (abierto) return;
+	importEvent.value = null;
+	const siguiente = importQueue.value.shift();
+	if (siguiente) void nextTick().then(() => abrirImport(siguiente));
+});
+
+/** Recibe un `.ics` para abrir: lo abre si no hay nada, o lo encola si el diálogo está abierto. */
+function recibirImport(ev: ImportedEvent) {
+	if (destinoDeImport(dialogOpen.value) === 'encolar') {
+		importQueue.value.push(ev);
+	} else {
+		abrirImport(ev);
+	}
+}
+
+/** Abre el alta prellenada con un `.ics`. */
+function abrirImport(ev: ImportedEvent) {
+	importEvent.value = ev;
+	dialogMode.value = 'create';
+	dialogEvent.value = null;
+	dialogError.value = '';
+	dialogOpen.value = true;
+}
+
 /** Si hay algún calendario donde se pueda crear un evento. */
 const canCreate = computed(() => calendarios.value.length > 0);
 
 /** Abre el formulario en blanco para crear un evento en el día del foco. */
 function openCreate() {
+	importEvent.value = null;
 	dialogMode.value = 'create';
 	dialogEvent.value = null;
 	dialogError.value = '';
@@ -563,6 +606,26 @@ onMounted(async () => {
 	// en el día de hoy y no en el primero del mes, como en un teléfono.
 	await nextTick();
 	scrollListToToday();
+	// El ruteo de un `.ics`: el aviso del backend no trae el evento, sólo dice
+	// «vení a buscar lo que haya»; se drena la cola con `tomar_ics_pendiente`. Se
+	// registra el oyente y después se drena lo del arranque, para no perder nada
+	// que haya llegado antes de montar.
+	desuscribirIcs = await listen(EVENTO_ABRIR_ICS, () => {
+		void drenarPendientes();
+	});
+	await drenarPendientes();
+});
+
+/** Trae los `.ics` pendientes del backend y los abre o encola, en orden. */
+async function drenarPendientes() {
+	const pendientes = await invoke<ImportedEvent[]>('tomar_ics_pendiente');
+	for (const ev of pendientes) {
+		recibirImport(ev);
+	}
+}
+
+onUnmounted(() => {
+	desuscribirIcs?.();
 });
 </script>
 
@@ -833,6 +896,7 @@ onMounted(async () => {
       :calendars="calendarios"
       :zone="zona"
       :event="dialogEvent"
+      :import-event="importEvent"
       :default-day="focusDay"
       :error="dialogError"
       :busy="dialogBusy"
