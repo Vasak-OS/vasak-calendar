@@ -115,11 +115,38 @@ export function isoToDatePicker(iso: string, allDay: boolean, zone: string): str
 /**
  * El valor con el que abrir un `<input type="datetime-local">` a partir de un
  * instante, leído como el reloj de pared de la zona de la agenda:
- * `AAAA-MM-DDTHH:MM`.
+ * `AAAA-MM-DDTHH:MM`, o `AAAA-MM-DDTHH:MM:SS` cuando el instante no cae en un
+ * minuto redondo.
+ *
+ * ── Los segundos no se tiran ─────────────────────────────────────────────────
+ *
+ * `Civil` sólo llega al minuto —lo comparte toda la cuadrícula y ahí el segundo
+ * no hace falta—, así que el segundo se lee aparte: es el mismo que el del
+ * instante en UTC, porque ninguna zona IANA corre un desplazamiento con fracción
+ * de minuto, así que mirar el instante desde otra zona no lo mueve (el mismo
+ * supuesto con el que `desplazamientoDe` redondea al minuto). Antes se truncaba
+ * al minuto, y dos instantes que sólo diferían en los segundos abrían el mismo
+ * reloj de pared: al guardar, el de atrás se corría hasta el de adelante. Se
+ * escribe el segundo sólo cuando no es cero, para dejar igual el campo de los
+ * eventos en punto —la inmensa mayoría— y no cambiar la ida y vuelta de siempre.
+ *
+ * ── La hora que ocurre dos veces ─────────────────────────────────────────────
+ *
+ * Al terminar el horario de verano un reloj de pared se repite: las 01:30
+ * ocurren una vez con el desplazamiento viejo y otra con el nuevo. `civilDe`
+ * lee de cada instante su reloj de pared de verdad, pero los dos leen el mismo,
+ * y un `<input type="datetime-local">` no tiene dónde anotar cuál de las dos es.
+ * Al guardarlo con `TZID`, el servidor resuelve esa hora ambigua por la primera
+ * ocurrencia (el desplazamiento previo), como manda la RFC 5545 y como lo hace
+ * `instanteDe`: la primera vuelve a su instante; la segunda cae en la primera.
+ * Es la ambigüedad del formato, no una fecha perdida por el camino.
  */
 export function isoToDateTimePicker(iso: string, zone: string): string {
-	const civil = civilDe(new Date(iso), zone);
-	return `${civilToDate(civil)}T${pad2(civil.hora)}:${pad2(civil.minuto)}`;
+	const date = new Date(iso);
+	const civil = civilDe(date, zone);
+	const wall = `${civilToDate(civil)}T${pad2(civil.hora)}:${pad2(civil.minuto)}`;
+	const segundo = date.getUTCSeconds();
+	return segundo === 0 ? wall : `${wall}:${pad2(segundo)}`;
 }
 
 /** `AAAA-MM-DD` de una fecha civil, para un `<input type="date">`. */
