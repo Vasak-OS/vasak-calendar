@@ -6,6 +6,7 @@ import {
 	isoToDateTimePicker,
 	pickerToIcal,
 } from '../src/tools/ical-date';
+import { type ImportedEvent, importToFormState } from '../src/tools/ics-import';
 
 const BUENOS_AIRES = 'America/Argentina/Buenos_Aires';
 const MADRID = 'Europe/Madrid';
@@ -121,5 +122,101 @@ describe('ida y vuelta de un evento con hora por su zona', () => {
 		const wall = isoToDateTimePicker(iso, MADRID);
 		const ical = dateTimeToIcal(wall, MADRID);
 		expect(ical).toEqual({ value: '20260915T193000', params: ['TZID=Europe/Madrid'] });
+	});
+});
+
+const NEW_YORK = 'America/New_York';
+
+describe('abrir el selector conserva los segundos del instante', () => {
+	test('un instante en punto sigue sin segundos: AAAA-MM-DDTHH:MM', () => {
+		// Blinda la ida y vuelta de siempre: la inmensa mayoría de los eventos.
+		const wall = isoToDateTimePicker('2026-09-15T17:30:00Z', MADRID);
+		expect(wall).toBe('2026-09-15T19:30');
+		expect(wall).not.toMatch(/:\d{2}:\d{2}$/);
+	});
+
+	test('un instante con segundos los escribe: AAAA-MM-DDTHH:MM:SS', () => {
+		expect(isoToDateTimePicker('2026-09-15T17:30:45Z', MADRID)).toBe('2026-09-15T19:30:45');
+		expect(isoToDateTimePicker('2026-09-15T17:30:45Z', BUENOS_AIRES)).toBe('2026-09-15T14:30:45');
+	});
+
+	test('dos instantes que sólo difieren en los segundos ya no abren el mismo reloj', () => {
+		const a = isoToDateTimePicker('2024-11-03T05:30:00Z', NEW_YORK);
+		const b = isoToDateTimePicker('2024-11-03T05:30:30Z', NEW_YORK);
+		expect(a).toBe('2024-11-03T01:30');
+		expect(b).toBe('2024-11-03T01:30:30');
+		expect(a).not.toBe(b);
+	});
+});
+
+describe('hora repetida al terminar el horario de verano (America/New_York, 2024-11-03)', () => {
+	test('la primera ocurrencia (EDT, −04:00) abre su reloj de pared con segundos', () => {
+		expect(isoToDateTimePicker('2024-11-03T05:30:45Z', NEW_YORK)).toBe('2024-11-03T01:30:45');
+	});
+
+	test('la segunda ocurrencia (EST, −05:00) lee el mismo reloj: es la ambigüedad del formato', () => {
+		expect(isoToDateTimePicker('2024-11-03T06:30:45Z', NEW_YORK)).toBe('2024-11-03T01:30:45');
+		expect(isoToDateTimePicker('2024-11-03T06:30:45Z', NEW_YORK)).toBe(
+			isoToDateTimePicker('2024-11-03T05:30:45Z', NEW_YORK)
+		);
+	});
+
+	test('la primera ocurrencia en punto no lleva segundos', () => {
+		expect(isoToDateTimePicker('2024-11-03T05:30:00Z', NEW_YORK)).toBe('2024-11-03T01:30');
+	});
+});
+
+describe('ida y vuelta con segundos en la hora repetida', () => {
+	test('los segundos llegan al VALUE de iCalendar y el reloj vuelve igual', () => {
+		const wall = isoToDateTimePicker('2024-11-03T05:30:45Z', NEW_YORK);
+		const ical = dateTimeToIcal(wall, NEW_YORK);
+		expect(ical).toEqual({ value: '20241103T013045', params: ['TZID=America/New_York'] });
+		const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/.exec(ical?.value ?? '');
+		expect(m).not.toBeNull();
+		const devuelto = `${m?.[1]}-${m?.[2]}-${m?.[3]}T${m?.[4]}:${m?.[5]}:${m?.[6]}`;
+		expect(devuelto).toBe(wall);
+	});
+
+	test('una hora en punto sigue guardándose con 00 de segundos', () => {
+		const wall = isoToDateTimePicker('2024-11-03T05:30:00Z', NEW_YORK);
+		expect(dateTimeToIcal(wall, NEW_YORK)?.value).toBe('20241103T013000');
+	});
+});
+
+describe('importar un .ics prellena el formulario con los segundos', () => {
+	const base: ImportedEvent = {
+		uid: 'dst-1',
+		title: 'Cierre de horario de verano',
+		start: '2024-11-03T05:30:45Z',
+		end: '2024-11-03T06:30:30Z',
+		all_day: false,
+		location: '',
+		description: '',
+		zone: NEW_YORK,
+	};
+
+	test('el comienzo en la hora repetida conserva el reloj de pared y los segundos', () => {
+		const state = importToFormState(base, NEW_YORK, 'cal');
+		expect(state.start).toBe('2024-11-03T01:30:45');
+		expect(state.end).toBe('2024-11-03T01:30:30');
+	});
+
+	test('un evento en punto se prellena sin segundos', () => {
+		const state = importToFormState(
+			{ ...base, start: '2024-11-03T05:30:00Z', end: '2024-11-03T06:00:00Z' },
+			NEW_YORK,
+			'cal'
+		);
+		expect(state.start).toBe('2024-11-03T01:30');
+		expect(state.end).toBe('2024-11-03T01:00');
+	});
+});
+
+describe('los segundos se leen en la zona, no en UTC', () => {
+	test('guarda contra leer los segundos de UTC: Monrovia tenía −00:44:30 en 1970', () => {
+		// Hasta 1972 Monrovia corría un desplazamiento de segundos enteros: a las
+		// 00:44:30Z el reloj de pared marca 00:00:00. Leer el segundo de UTC daría
+		// «00:00:30», un reloj que nunca existió.
+		expect(isoToDateTimePicker('1970-01-01T00:44:30Z', 'Africa/Monrovia')).toBe('1970-01-01T00:00');
 	});
 });

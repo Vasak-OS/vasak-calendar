@@ -115,11 +115,66 @@ export function isoToDatePicker(iso: string, allDay: boolean, zone: string): str
 /**
  * El valor con el que abrir un `<input type="datetime-local">` a partir de un
  * instante, leído como el reloj de pared de la zona de la agenda:
- * `AAAA-MM-DDTHH:MM`.
+ * `AAAA-MM-DDTHH:MM`, o `AAAA-MM-DDTHH:MM:SS` cuando el instante no cae en un
+ * minuto redondo.
+ *
+ * ── Los segundos no se tiran ─────────────────────────────────────────────────
+ *
+ * `Civil` sólo llega al minuto —lo comparte toda la cuadrícula y ahí el segundo
+ * no hace falta—, así que el segundo se lee aparte, con su propio formateador y
+ * **en la zona**, no de UTC: hubo husos con un desplazamiento de segundos enteros
+ * (Africa/Monrovia corrió −00:44:30 hasta 1972), y ahí el segundo del reloj de
+ * pared no es el de UTC. Antes se truncaba al minuto, y dos instantes que sólo
+ * diferían en los segundos abrían el mismo reloj de pared: al guardar, el de
+ * atrás se corría hasta el de adelante. Se escribe el segundo sólo cuando no es
+ * cero, para dejar igual el campo de los eventos en punto —la inmensa mayoría— y
+ * no cambiar la ida y vuelta de siempre.
+ *
+ * ── La hora que ocurre dos veces ─────────────────────────────────────────────
+ *
+ * Al terminar el horario de verano un reloj de pared se repite: las 01:30
+ * ocurren una vez con el desplazamiento viejo y otra con el nuevo. `civilDe`
+ * lee de cada instante su reloj de pared de verdad, pero los dos leen el mismo,
+ * y un `<input type="datetime-local">` no tiene dónde anotar cuál de las dos es.
+ * Al guardarlo con `TZID`, el servidor resuelve esa hora ambigua por la primera
+ * ocurrencia (el desplazamiento previo), como manda la RFC 5545 y como lo hace
+ * `instanteDe`: la primera vuelve a su instante; la segunda cae en la primera.
+ * Es la ambigüedad del formato, no una fecha perdida por el camino.
  */
 export function isoToDateTimePicker(iso: string, zone: string): string {
-	const civil = civilDe(new Date(iso), zone);
-	return `${civilToDate(civil)}T${pad2(civil.hora)}:${pad2(civil.minuto)}`;
+	const instante = new Date(iso);
+	const civil = civilDe(instante, zone);
+	const wall = `${civilToDate(civil)}T${pad2(civil.hora)}:${pad2(civil.minuto)}`;
+	const segundo = segundoEnZona(instante, zone);
+	return segundo === 0 ? wall : `${wall}:${pad2(segundo)}`;
+}
+
+/**
+ * Formateadores de segundos ya armados, por zona.
+ *
+ * `civilDe` no trae el segundo —`Civil` llega al minuto—, así que el segundo se
+ * lee con un formateador propio en la zona, para que un desplazamiento histórico
+ * de segundos enteros no lo mueva. `Intl.DateTimeFormat` es caro de construir, y
+ * esto se llama al abrir el formulario y al arrastrar en la cuadrícula, así que
+ * se cachea como en `zona.ts`.
+ */
+const formateadoresSegundo = new Map<string, Intl.DateTimeFormat>();
+
+/** El segundo del reloj de pared de un instante, leído en la zona. */
+function segundoEnZona(instante: Date, zone: string): number {
+	let fmt = formateadoresSegundo.get(zone);
+	if (!fmt) {
+		fmt = new Intl.DateTimeFormat('en-US', {
+			timeZone: zone,
+			hour: '2-digit',
+			minute: '2-digit',
+			second: '2-digit',
+			hourCycle: 'h23',
+		});
+		formateadoresSegundo.set(zone, fmt);
+	}
+	const parte = fmt.formatToParts(instante).find((p) => p.type === 'second');
+	return Number(parte?.value ?? '0');
 }
 
 /** `AAAA-MM-DD` de una fecha civil, para un `<input type="date">`. */
