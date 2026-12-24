@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
 import {
 	ActionButton,
@@ -11,7 +13,7 @@ import {
 	ThemeIcon,
 	type TransitionSide,
 } from '@vasakgroup/vue-libvasak';
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import AccountsPanel from '@/components/calendar/AccountsPanel.vue';
 import ColumnsView from '@/components/calendar/ColumnsView.vue';
 import ConflictDialog from '@/components/calendar/ConflictDialog.vue';
@@ -41,6 +43,7 @@ import {
 	weekKeys,
 	weekStartOf,
 } from '@/tools/goals';
+import type { ImportedEvent } from '@/tools/ics-import';
 import type { CalendarEvent } from '@/tools/mes';
 import { NARROW_ONLY, type Pane, paneClass, WIDE_ONLY } from '@/tools/narrow-layout';
 import { buildTaskDueChange } from '@/tools/task-grid';
@@ -171,11 +174,32 @@ const dialogEvent = ref<CalendarEvent | null>(null);
 const dialogError = ref('');
 const dialogBusy = ref(false);
 
+/** Tiene que coincidir con el evento que emite el backend al abrir un `.ics`. */
+const EVENTO_ABRIR_ICS = 'abrir-ics';
+/** El evento de un `.ics` abierto por argumento, mientras el alta prellenada está abierta. */
+const importEvent = ref<ImportedEvent | null>(null);
+let desuscribirIcs: (() => void) | null = null;
+
+// Al cerrar el diálogo se descarta el `.ics`: el próximo alta manual arranca en blanco.
+watch(dialogOpen, (abierto) => {
+	if (!abierto) importEvent.value = null;
+});
+
+/** Abre el alta prellenada con el `.ics` que llegó. */
+function abrirImportado(ev: ImportedEvent) {
+	importEvent.value = ev;
+	dialogMode.value = 'create';
+	dialogEvent.value = null;
+	dialogError.value = '';
+	dialogOpen.value = true;
+}
+
 /** Si hay algún calendario donde se pueda crear un evento. */
 const canCreate = computed(() => calendarios.value.length > 0);
 
 /** Abre el formulario en blanco para crear un evento en el día del foco. */
 function openCreate() {
+	importEvent.value = null;
 	dialogMode.value = 'create';
 	dialogEvent.value = null;
 	dialogError.value = '';
@@ -563,6 +587,15 @@ onMounted(async () => {
 	// en el día de hoy y no en el primero del mes, como en un teléfono.
 	await nextTick();
 	scrollListToToday();
+	// El ruteo de un `.ics`: primero el oyente y después el pendiente del arranque,
+	// para no perder el del arranque en frío ni abrir dos veces el de la ventana viva.
+	desuscribirIcs = await listen<ImportedEvent>(EVENTO_ABRIR_ICS, (e) => abrirImportado(e.payload));
+	const pendiente = await invoke<ImportedEvent | null>('tomar_ics_pendiente');
+	if (pendiente) abrirImportado(pendiente);
+});
+
+onUnmounted(() => {
+	desuscribirIcs?.();
 });
 </script>
 
@@ -833,6 +866,7 @@ onMounted(async () => {
       :calendars="calendarios"
       :zone="zona"
       :event="dialogEvent"
+      :import-event="importEvent"
       :default-day="focusDay"
       :error="dialogError"
       :busy="dialogBusy"
