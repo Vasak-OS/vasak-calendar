@@ -1,7 +1,7 @@
 {
   "name": "vasak-calendar",
   "private": true,
-  "version": "0.35.2",
+  "version": "0.36.0",
   "type": "module",
   "scripts": {
     "dev": "bunx --bun vite",
@@ -25,25 +25,26 @@
     "@vasakgroup/tauri-plugin-i18n": "^2.3.2",
     "@vasakgroup/vue-libvasak": "^2.24.1",
     "pinia": "^3.0.4",
-    "vue": "^3.5.47"
+    "vue": "^3.5.48"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "2.6.10",
     "@happy-dom/global-registrator": "^21.0.4",
     "@tailwindcss/node": "^4.3.5",
     "@tauri-apps/cli": "~2.12.6",
-    "@types/bun": "^1.4.5",
-    "@types/node": "^26.6.11",
-    "@vitejs/plugin-vue": "^6.1.1",
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.2",
     "@vue/test-utils": "^2.6.0",
     "happy-dom": "^21.0.4",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
-    "vite": "^8.4.2",
-    "vue-tsc": "^3.4.1"
+    "vite": "^8.4.5",
+    "vue-tsc": "^3.4.4"
   },
   "vasak": {
     "bibliotecasAtrasadas": {
+      "@biomejs/biome": "Fijado exacto en 2.6.10: la 2.6.12 cambia el formato de las uniones de tipo multilínea (quiere `src/composables/use-calendario.ts` en una línea) y pone `biome check` en rojo sobre código que este PR no toca. Subirla obliga a reformatear archivos ajenos. Se saca en un PR propio de formato que corra `biome format --write` sobre todo el repo.",
       "pinia": "La 4 es un salto mayor del andamiaje que comparten catorce aplicaciones del taller (decisión en vasak-file-manager#90): va en su propio PR, coordinado con el resto. Se saca cuando el taller entero pase a pinia 4.",
       "typescript": "La 7 es el compilador nativo y no trae `typescript/lib/tsc`, que vue-tsc 3.3 busca ahí: el typecheck se cae antes de mirar un archivo. Se saca cuando vue-tsc declare soporte de TypeScript 7.",
       "reqwest (crate de Rust)": "Se queda en 0.12, la misma que usa el servicio vasak-accounts (oauth2 5 todavía pide ^0.12), y en 0.13 el TLS de rustls pasa a aws-lc-rs, que se compila en C. Se saca cuando vasak-accounts suba a 0.13.",

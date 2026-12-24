@@ -1,6 +1,6 @@
 [package]
 name = "vasak-calendar"
-version = "0.35.2"
+version = "0.36.0"
 description = "El calendario de VasakOS"
 authors = ["Vasak Group", "Joaquin (Pato) Decima"]
 edition = "2021"
@@ -36,6 +36,9 @@ gtk = "0.18"
 # biblioteca de sistema: libwebkit2gtk ya la enlaza la app Tauri.
 webkit2gtk = "2.0"
 tauri-plugin-vsk-journal = "2"
+# Una sola ventana: la segunda invocación trae al frente la que ya está y sale,
+# en vez de levantar un segundo backend entero. Ver `ventana::traer_al_frente`.
+tauri-plugin-single-instance = "2"
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 # El `StreamExt` de los avisos de cambio de zona: zbus 5 ya no lo reexporta.
 futures-util = "0.3"
