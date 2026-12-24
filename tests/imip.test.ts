@@ -364,3 +364,86 @@ describe('buildReply: plegado a 75 octetos', () => {
 		expect(parseImip(r2)?.event.summary).toBe('Ñandú '.repeat(30).trim());
 	});
 });
+
+describe('parámetros entre comillas con delimitadores adentro', () => {
+	const raw = fixture('attendee-cn-comillas.ics');
+
+	test('un CN con dos puntos no parte la dirección del asistente', () => {
+		const juan = parseImip(raw)?.event.attendees[0];
+		expect(juan?.email).toBe('juan@x.com');
+		expect(juan?.name).toBe('Equipo: Juan');
+	});
+
+	test('un CN con punto y coma tampoco corta el parámetro ni la dirección', () => {
+		const ab = parseImip(raw)?.event.attendees[1];
+		expect(ab?.email).toBe('ab@x.com');
+		expect(ab?.name).toBe('A; B');
+	});
+
+	test('buildReply encuentra a la persona aunque su CN lleve dos puntos', () => {
+		const r = buildReply(raw, 'accepted', ['juan@x.com'], AHORA);
+		expect(r).not.toBeNull();
+		const att = lineas(r ?? '').find((l) => l.startsWith('ATTENDEE'));
+		expect(att).toContain(':mailto:juan@x.com');
+		expect(att).toContain('PARTSTAT=ACCEPTED');
+		expect(att).toContain('CN="Equipo: Juan"');
+	});
+
+	test('buildReply también responde por quien tiene punto y coma en el CN', () => {
+		const r = buildReply(raw, 'declined', ['ab@x.com'], AHORA);
+		expect(r).not.toBeNull();
+		expect(parseImip(r ?? '')?.event.attendees[0]?.email).toBe('ab@x.com');
+	});
+});
+
+describe('un VEVENT suelto no es una invitación', () => {
+	test('parseImip devuelve null si el VEVENT está fuera del VCALENDAR', () => {
+		expect(parseImip(fixture('vevent-suelto.ics'))).toBeNull();
+	});
+
+	test('buildReply no fabrica una respuesta para un VEVENT suelto', () => {
+		expect(buildReply(fixture('vevent-suelto.ics'), 'accepted', ['juan@x.com'], AHORA)).toBeNull();
+	});
+
+	test('un VEVENT dentro del VCALENDAR sigue funcionando', () => {
+		expect(parseImip(fixture('request.ics'))?.event.uid).toBe('evento-123@ejemplo.com');
+		expect(buildReply(fixture('request.ics'), 'accepted', ['juan@x.com'], AHORA)).not.toBeNull();
+	});
+});
+
+describe('buildReply: la VTIMEZONE viaja en la respuesta (RFC 5546 §3.1.2)', () => {
+	test('una zona propia del pedido se incluye antes del VEVENT', () => {
+		const r = buildReply(fixture('con-vtimezone.ics'), 'accepted', ['juan@x.com'], AHORA) ?? '';
+		const ls = lineas(r);
+		const ini = ls.indexOf('BEGIN:VTIMEZONE');
+		const fin = ls.indexOf('END:VTIMEZONE');
+		expect(ini).toBeGreaterThan(-1);
+		expect(fin).toBeGreaterThan(ini);
+		expect(ls.indexOf('BEGIN:VEVENT')).toBeGreaterThan(fin);
+		expect(ls).toContain('TZID:Custom/Zone');
+		expect(ls).toContain('BEGIN:STANDARD');
+		expect(ls).toContain('BEGIN:DAYLIGHT');
+	});
+
+	test('la zona referenciada sólo por el RECURRENCE-ID también se incluye', () => {
+		const raw = fixture('con-vtimezone.ics').replace(/DTSTART;TZID=Custom\/Zone:\d+T\d+\r\n/, '');
+		const r = buildReply(raw, 'accepted', ['juan@x.com'], AHORA) ?? '';
+		expect(lineas(r)).toContain('TZID:Custom/Zone');
+	});
+
+	test('una zona IANA sin bloque VTIMEZONE en el pedido no agrega ninguna', () => {
+		const r = buildReply(fixture('request.ics'), 'accepted', ['juan@x.com'], AHORA) ?? '';
+		expect(r).not.toContain('VTIMEZONE');
+		const conMadrid = fixture('request.ics').replace(/America\/Argentina\/Buenos_Aires/g, 'Europe/Madrid');
+		const r2 = buildReply(conMadrid, 'accepted', ['juan@x.com'], AHORA) ?? '';
+		expect(r2).toContain('DTSTART;TZID=Europe/Madrid');
+		expect(r2).not.toContain('VTIMEZONE');
+	});
+
+	test('una zona referenciada pero no definida no rompe ni emite nada', () => {
+		const raw = fixture('con-vtimezone.ics').replace(/Custom\/Zone/g, 'Otra/Zona').replace('TZID:Otra/Zona', 'TZID:Definida/Aparte');
+		const r = buildReply(raw, 'accepted', ['juan@x.com'], AHORA);
+		expect(r).not.toBeNull();
+		expect(r).not.toContain('VTIMEZONE');
+	});
+});
