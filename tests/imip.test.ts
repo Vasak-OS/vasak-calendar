@@ -411,6 +411,44 @@ describe('un VEVENT suelto no es una invitación', () => {
 	});
 });
 
+describe('parseVevent mira un solo VCALENDAR bien cerrado', () => {
+	const respuesta = (nombre: string) => buildReply(fixture(nombre), 'accepted', ['juan@x.com'], AHORA);
+
+	test('el método de un calendario no se combina con el evento de otro', () => {
+		expect(parseImip(fixture('dos-calendarios.ics'))).toBeNull();
+		expect(respuesta('dos-calendarios.ics')).toBeNull();
+	});
+
+	test('un VEVENT sin su END:VEVENT y un END:VCALENDAR que no corresponde no es invitación', () => {
+		expect(parseImip(fixture('cierre-invalido.ics'))).toBeNull();
+		expect(respuesta('cierre-invalido.ics')).toBeNull();
+	});
+
+	test('un VCALENDAR sin cerrar no es invitación', () => {
+		expect(parseImip(fixture('calendario-sin-cerrar.ics'))).toBeNull();
+		expect(respuesta('calendario-sin-cerrar.ics')).toBeNull();
+	});
+
+	test('el METHOD después del VEVENT, en el mismo calendario, igual se lee', () => {
+		expect(parseImip(fixture('method-despues.ics'))?.method).toBe('REQUEST');
+		expect(parseImip(fixture('method-despues.ics'))?.event.uid).toBe('uno@ejemplo.com');
+		expect(respuesta('method-despues.ics')).not.toBeNull();
+	});
+
+	test('un calendario normal sigue leyéndose', () => {
+		expect(parseImip(fixture('request.ics'))?.method).toBe('REQUEST');
+		expect(respuesta('request.ics')).not.toBeNull();
+	});
+
+	test('un segundo calendario después del primero se ignora y no pisa nada', () => {
+		const msg = parseImip(fixture('segundo-calendario-de-basura.ics'));
+		expect(msg?.method).toBe('REQUEST');
+		expect(msg?.event.uid).toBe('uno@ejemplo.com');
+		expect(msg?.event.cancelled).toBe(false);
+		expect(respuesta('segundo-calendario-de-basura.ics')).not.toBeNull();
+	});
+});
+
 describe('buildReply: la VTIMEZONE viaja en la respuesta (RFC 5546 §3.1.2)', () => {
 	test('una zona propia del pedido se incluye antes del VEVENT', () => {
 		const r = buildReply(fixture('con-vtimezone.ics'), 'accepted', ['juan@x.com'], AHORA) ?? '';
