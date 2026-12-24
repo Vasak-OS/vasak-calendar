@@ -50,7 +50,7 @@ export function unfold(raw: string): string[] {
 }
 
 /** Una propiedad de iCalendar: su nombre en mayúsculas, sus parámetros, su valor. */
-interface IcalProperty {
+export interface IcalProperty {
 	name: string;
 	params: string[];
 	value: string;
@@ -63,7 +63,7 @@ interface IcalProperty {
  * —una URL, por ejemplo—, pero el nombre y los parámetros no. Devuelve `null`
  * si no hay dos puntos: no es una propiedad con valor.
  */
-function parseLine(line: string): IcalProperty | null {
+export function parseLine(line: string): IcalProperty | null {
 	const colon = line.indexOf(':');
 	if (colon < 0) {
 		return null;
@@ -83,7 +83,7 @@ function parseLine(line: string): IcalProperty | null {
  * `\\\\` son la coma, el punto y coma y la barra literales. El orden importa:
  * la barra va última para no deshacer lo que las otras acaban de poner.
  */
-function unescapeText(value: string): string {
+export function unescapeText(value: string): string {
 	return value
 		.replace(/\\n/gi, '\n')
 		.replace(/\\,/g, ',')
