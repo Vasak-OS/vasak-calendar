@@ -26,7 +26,7 @@
  * `PutEvent` del almacén (ver `store.rs`).
  */
 
-import { type Civil, civilDe } from '@/tools/zona';
+import { type Civil, civilDe, instanteDe } from '@/tools/zona';
 
 /** Una fecha lista para el parche de `PutEvent`: el valor y sus parámetros. */
 export interface IcalDate {
@@ -147,6 +147,43 @@ export function isoToDateTimePicker(iso: string, zone: string): string {
 	const wall = `${civilToDate(civil)}T${pad2(civil.hora)}:${pad2(civil.minuto)}`;
 	const segundo = segundoEnZona(instante, zone);
 	return segundo === 0 ? wall : `${wall}:${pad2(segundo)}`;
+}
+
+/**
+ * El instante —al minuto— en el que cae una fecha-hora de iCalendar ya armada,
+ * resolviendo la zona **igual que el almacén**: por la primera ocurrencia cuando
+ * el reloj de pared es ambiguo (RFC 5545, como `instanteDe`). Devuelve `null` si
+ * el valor no es un `DATE-TIME` (una fecha de todo el día, `AAAAMMDD`, no lo es).
+ *
+ * ── Por qué al minuto y no al segundo ────────────────────────────────────────
+ *
+ * El selector del formulario trabaja al minuto y la cuadrícula razona al minuto,
+ * así que esta es la granularidad del calendario. Sirve para ordenar los extremos
+ * de un evento por el instante que **de verdad se guarda**, no por la cadena del
+ * reloj de pared: al terminar el horario de verano un reloj de pared se repite, y
+ * dos relojes distintos del mismo minuto —las 01:30 de la primera vuelta y las
+ * 01:30:30 de la segunda— caen en el mismo instante al resolverlos por la primera
+ * ocurrencia. Comparar las cadenas dejaba pasar ese intervalo, que el almacén
+ * guardaría colapsado en un puñado de segundos sin avisar (ver `startsBeforeEnd`
+ * en `event-form.ts`). Leer el segundo acá no ayudaría: el formato ya perdió cuál
+ * de las dos ocurrencias era, así que al minuto es la comparación honesta.
+ */
+export function icalDateTimeToInstant(date: IcalDate): Date | null {
+	const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})\d{2}(Z)?$/.exec(date.value);
+	if (!match) {
+		return null;
+	}
+	const [, y, mo, d, h, mi, utc] = match;
+	// La zona viaja con el valor: `Z` es UTC; si no, el `TZID`. (Un `DATE-TIME`
+	// armado por `dateTimeToIcal` siempre trae una de las dos.)
+	const zone = utc ? 'UTC' : date.params.find((p) => p.startsWith('TZID='))?.slice('TZID='.length);
+	if (!zone) {
+		return null;
+	}
+	return instanteDe(
+		{ anio: Number(y), mes: Number(mo), dia: Number(d), hora: Number(h), minuto: Number(mi) },
+		zone
+	);
 }
 
 /**

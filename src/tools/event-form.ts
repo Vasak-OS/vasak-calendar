@@ -8,7 +8,7 @@
  * de lugar—, así que se prueba sin montar nada.
  */
 
-import { type IcalDate, pickerToIcal } from '@/tools/ical-date';
+import { type IcalDate, icalDateTimeToInstant, pickerToIcal } from '@/tools/ical-date';
 
 /** Lo que el formulario junta de la persona. */
 export interface EventFormState {
@@ -213,16 +213,32 @@ export function buildEdit(state: EventFormState, zone: string, eventUid: string)
 }
 
 /**
- * Si el comienzo es anterior al fin, comparando los valores crudos de iCalendar.
+ * Si el comienzo es anterior al fin.
  *
- * Los dos vienen del mismo formulario y en la misma forma —los dos `DATE` o los
- * dos `DATE-TIME`, misma zona—, así que comparar sus cadenas (`AAAAMMDD…`) los
- * ordena como fechas sin tener que resolver zonas. Un `DATE-TIME` en UTC trae la
- * `Z` al final, que no estorba porque los dos la traen o ninguno.
+ * **Todo el día** (`DATE`): sin hora ni zona, basta ordenar las cadenas
+ * (`AAAAMMDD`). El fin puede ser igual al comienzo —un solo día—, que el almacén
+ * cierra en el día siguiente.
+ *
+ * **Con hora** (`DATE-TIME`): se comparan los **instantes** —resueltos como los
+ * resuelve el almacén, al minuto y por la primera ocurrencia (ver
+ * `icalDateTimeToInstant`)—, no las cadenas del reloj de pared. En la hora que se
+ * repite al terminar el horario de verano dos relojes de pared distintos caen en
+ * el mismo instante: comparar cadenas dejaba pasar un intervalo que el almacén
+ * guardaría colapsado en segundos sin avisar (p. ej. un evento de `01:30` a
+ * `01:30:30` que cruza el fin del horario de verano, que de pared parece de media
+ * hora pero se guarda como el mismo minuto). Al comparar instantes ese intervalo
+ * cae en un rango nulo y se rechaza en vez de guardarse corto en silencio. Si
+ * algún extremo no resuelve a instante —no debería, ya pasó por `pickerToIcal`—,
+ * se cae a la comparación de cadenas para no bloquear por un valor inesperado.
  */
 function startsBeforeEnd(start: IcalDate, end: IcalDate): boolean {
-	// Todo el día de un solo día: el fin puede ser igual al comienzo (el almacén
-	// lo cierra en el día siguiente). Con hora, el fin tiene que ser posterior.
-	const allDay = start.params.includes('VALUE=DATE');
-	return allDay ? start.value <= end.value : start.value < end.value;
+	if (start.params.includes('VALUE=DATE')) {
+		return start.value <= end.value;
+	}
+	const startAt = icalDateTimeToInstant(start);
+	const endAt = icalDateTimeToInstant(end);
+	if (!startAt || !endAt) {
+		return start.value < end.value;
+	}
+	return startAt.getTime() < endAt.getTime();
 }
