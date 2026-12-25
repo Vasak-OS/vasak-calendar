@@ -316,6 +316,44 @@ describe('rango de un evento al terminar el horario de verano', () => {
 		).toEqual({ ok: false, error: 'editor.rangoInvalido' });
 	});
 
+	test('con el origen del import se guarda la duración real en UTC en la hora repetida', () => {
+		const origen = {
+			...REPETIDA,
+			startInstant: '2026-11-01T05:30:00Z',
+			endInstant: '2026-11-01T06:30:30Z',
+		};
+		const result = buildCreate(form(origen), NEW_YORK);
+		expect(result.ok).toBe(true);
+		if (result.ok) {
+			expect(result.patch.start).toEqual({ value: '20261101T053000Z', params: [] });
+			expect(result.patch.end).toEqual({ value: '20261101T063030Z', params: [] });
+		}
+	});
+
+	test('editar sin tocar las fechas conserva la ocurrencia exacta en la hora repetida', () => {
+		const result = buildEdit(
+			form({
+				...REPETIDA,
+				startInstant: '2026-11-01T05:30:00Z',
+				endInstant: '2026-11-01T06:30:30Z',
+			}),
+			NEW_YORK,
+			'google/42'
+		);
+		expect(result.ok).toBe(true);
+		if (result.ok) {
+			expect(result.patch.start).toEqual({ value: '20261101T053000Z', params: [] });
+			expect(result.patch.end).toEqual({ value: '20261101T063030Z', params: [] });
+		}
+	});
+
+	test('sin origen la hora repetida se sigue rechazando', () => {
+		expect(buildCreate(form({ ...REPETIDA, startInstant: null, endInstant: null }), NEW_YORK)).toEqual({
+			ok: false,
+			error: 'editor.rangoInvalido',
+		});
+	});
+
 	test('un intervalo sub-minuto en UTC se acepta', () => {
 		const result = buildCreate(
 			form({ start: '2026-09-15T09:00:10', end: '2026-09-15T09:00:50' }),

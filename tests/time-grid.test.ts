@@ -82,6 +82,21 @@ describe('el tramo de un evento en el día', () => {
 		expect(eventRangeOn(e, DAY, 'UTC', MIN)).toEqual({ startMin: 1320, endMin: 1440 });
 	});
 
+	test('un evento sub-minuto en el mismo minuto queda como bloque mínimo, no hasta medianoche', () => {
+		const e = event({
+			uid: 'g/1',
+			calendar: 'g/1',
+			start: '2026-03-10T10:30:15Z',
+			end: '2026-03-10T10:30:45Z',
+		});
+		expect(eventRangeOn(e, '2026-03-10', 'UTC', 30)).toEqual({ startMin: 630, endMin: 660 });
+	});
+
+	test('el que termina a las 0:00 del día siguiente sigue cerrando el día', () => {
+		const e = event({ start: '2026-03-10T22:00:00Z', end: '2026-03-11T00:00:00Z' });
+		expect(eventRangeOn(e, '2026-03-10', 'UTC', 30)).toEqual({ startMin: 1320, endMin: 1440 });
+	});
+
 	test('uno a las 23:59 no se sale del día', () => {
 		const e = event({ start: '2026-09-15T23:59:00Z', end: '2026-09-15T23:59:30Z' });
 		expect(eventRangeOn(e, DAY, 'UTC', MIN)).toEqual({ startMin: 1420, endMin: 1440 });
@@ -323,6 +338,34 @@ describe('mover y estirar: casos que antes no se cubrían', () => {
 		const patch = buildTimeChange(ev, zone, moved)?.patch;
 		expect(patch?.start).toEqual(pickerToIcal('2026-09-16T10:00', zone, false));
 		expect(patch?.start).not.toEqual(pickerToIcal('2026-09-16T10:00', 'UTC', false));
+	});
+});
+
+describe('mover un evento sub-minuto', () => {
+	test('mover conserva la duración de segundos del evento', () => {
+		const ev = event({
+			uid: 'acc/7',
+			calendar: 'acc/3',
+			etag: '"e1"',
+			start: '2026-03-10T10:30:00Z',
+			end: '2026-03-10T10:30:30Z',
+		});
+		expect(
+			draggedValues('move', ev, 'UTC', '2026-03-10', { startMin: 600, endMin: 630 })
+		).toEqual({ start: '2026-03-10T10:00', end: '2026-03-10T10:00:30' });
+	});
+
+	test('un evento de minuto redondo se mueve sin segundos', () => {
+		const ev = event({
+			uid: 'acc/7',
+			calendar: 'acc/3',
+			etag: '"e1"',
+			start: '2026-03-10T10:30:00Z',
+			end: '2026-03-10T11:30:00Z',
+		});
+		const values = draggedValues('move', ev, 'UTC', '2026-03-10', { startMin: 600, endMin: 660 });
+		expect(values).toEqual({ start: '2026-03-10T10:00', end: '2026-03-10T11:00' });
+		expect(values.end).not.toMatch(/:\d\d:\d\d$/);
 	});
 });
 
