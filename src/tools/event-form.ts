@@ -8,7 +8,12 @@
  * de lugar—, así que se prueba sin montar nada.
  */
 
-import { type IcalDate, icalDateTimeToInstant, pickerToIcal } from '@/tools/ical-date';
+import {
+	type IcalDate,
+	icalDateTimeAmbiguous,
+	icalDateTimeToInstant,
+	pickerToIcal,
+} from '@/tools/ical-date';
 
 /** Lo que el formulario junta de la persona. */
 export interface EventFormState {
@@ -219,17 +224,18 @@ export function buildEdit(state: EventFormState, zone: string, eventUid: string)
  * (`AAAAMMDD`). El fin puede ser igual al comienzo —un solo día—, que el almacén
  * cierra en el día siguiente.
  *
- * **Con hora** (`DATE-TIME`): se comparan los **instantes** —resueltos como los
- * resuelve el almacén, al minuto y por la primera ocurrencia (ver
- * `icalDateTimeToInstant`)—, no las cadenas del reloj de pared. En la hora que se
- * repite al terminar el horario de verano dos relojes de pared distintos caen en
- * el mismo instante: comparar cadenas dejaba pasar un intervalo que el almacén
- * guardaría colapsado en segundos sin avisar (p. ej. un evento de `01:30` a
- * `01:30:30` que cruza el fin del horario de verano, que de pared parece de media
- * hora pero se guarda como el mismo minuto). Al comparar instantes ese intervalo
- * cae en un rango nulo y se rechaza en vez de guardarse corto en silencio. Si
- * algún extremo no resuelve a instante —no debería, ya pasó por `pickerToIcal`—,
- * se cae a la comparación de cadenas para no bloquear por un valor inesperado.
+ * **Con hora** (`DATE-TIME`): se comparan los **instantes** que de verdad se
+ * guardan (ver `icalDateTimeToInstant`), no las cadenas del reloj de pared, salvo
+ * un caso: la hora que se repite al terminar el horario de verano. Ahí dos relojes
+ * de pared distintos del mismo minuto son ambiguos —el formato no anota cuál de
+ * las dos ocurrencias es—, así que un evento de `01:30` a `01:30:30` que cruza esa
+ * vuelta parece de media hora pero el almacén lo guardaría colapsado en el mismo
+ * minuto, y comparar cadenas lo dejaba pasar. Cuando los dos extremos caen en el
+ * mismo minuto y ese minuto es ambiguo, se rechaza en vez de guardarse corto en
+ * silencio. Un mismo minuto **no** ambiguo sí compara sus segundos (un evento
+ * sub-minuto importado, que el almacén conserva). Si algún extremo no resuelve a
+ * instante —no debería, ya pasó por `pickerToIcal`—, se cae a la comparación de
+ * cadenas para no bloquear por un valor inesperado.
  */
 function startsBeforeEnd(start: IcalDate, end: IcalDate): boolean {
 	if (start.params.includes('VALUE=DATE')) {
@@ -239,6 +245,11 @@ function startsBeforeEnd(start: IcalDate, end: IcalDate): boolean {
 	const endAt = icalDateTimeToInstant(end);
 	if (!startAt || !endAt) {
 		return start.value < end.value;
+	}
+	const mismoMinuto =
+		Math.floor(startAt.getTime() / 60_000) === Math.floor(endAt.getTime() / 60_000);
+	if (mismoMinuto && icalDateTimeAmbiguous(start)) {
+		return false;
 	}
 	return startAt.getTime() < endAt.getTime();
 }
