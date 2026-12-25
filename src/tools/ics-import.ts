@@ -53,6 +53,12 @@ export function importToFormState(
 		allDay: ev.all_day,
 		start,
 		end,
+		// El instante de origen viaja con el formulario para no perder la ocurrencia
+		// en la hora que se repite al terminar el horario de verano: el reloj de
+		// pared que lleva el campo no anota cuál de las dos es (ver `event-form.ts`).
+		// Un evento de todo el día no tiene instante de origen.
+		startInstant: ev.all_day ? null : ev.start,
+		endInstant: ev.all_day ? null : ev.end || ev.start,
 		location: ev.location,
 		description: ev.description,
 		categories: '',

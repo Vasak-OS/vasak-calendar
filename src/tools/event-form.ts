@@ -12,7 +12,7 @@ import {
 	type IcalDate,
 	icalDateTimeAmbiguous,
 	icalDateTimeToInstant,
-	pickerToIcal,
+	pickerToIcalWithOrigin,
 } from '@/tools/ical-date';
 
 /** Lo que el formulario junta de la persona. */
@@ -26,6 +26,17 @@ export interface EventFormState {
 	start: string;
 	/** El valor del campo de fin, en el mismo formato que `start`. */
 	end: string;
+	/**
+	 * El instante (ISO) del que se cargó el comienzo —del `.ics` importado o del
+	 * evento que se edita—, o `null` al crear en blanco. Sirve para no perder la
+	 * ocurrencia en la hora que se repite al terminar el horario de verano: ahí el
+	 * reloj de pared no anota cuál de las dos es, pero el instante sí (ver
+	 * `pickerToIcalWithOrigin`). Un campo que la persona reescribe deja de calzar
+	 * con su origen y vuelve al reloj de pared.
+	 */
+	startInstant?: string | null;
+	/** El instante (ISO) del que se cargó el fin, como `startInstant`. */
+	endInstant?: string | null;
 	location: string;
 	description: string;
 	/** Las categorías, separadas por coma tal como las escribe la persona. */
@@ -128,8 +139,9 @@ export type BuildResult =
  * **no se mandan** (ausentes): al crear, para no dejar campos vacíos explícitos;
  * al editar, porque la ocurrencia no las trae y la escritura es conservadora
  * (ausente no toca, ver `store::put_event`), así que un campo que la vista no
- * cargó no se pisa. Las fechas pasan por `pickerToIcal`, que elige `DATE` o
- * `DATE-TIME` según todo-el-día.
+ * cargó no se pisa. Las fechas pasan por `pickerToIcalWithOrigin`, que elige
+ * `DATE` o `DATE-TIME` según todo-el-día y, en la hora ambigua de la vuelta del
+ * horario de verano, emite el instante exacto en UTC para no perder la ocurrencia.
  */
 function buildPatch(
 	state: EventFormState,
@@ -139,8 +151,8 @@ function buildPatch(
 	if (!summary) {
 		return { ok: false, error: 'editor.faltaTitulo' };
 	}
-	const start = pickerToIcal(state.start, zone, state.allDay);
-	const end = pickerToIcal(state.end, zone, state.allDay);
+	const start = pickerToIcalWithOrigin(state.start, zone, state.allDay, state.startInstant ?? null);
+	const end = pickerToIcalWithOrigin(state.end, zone, state.allDay, state.endInstant ?? null);
 	if (!start || !end) {
 		return { ok: false, error: 'editor.fechaInvalida' };
 	}

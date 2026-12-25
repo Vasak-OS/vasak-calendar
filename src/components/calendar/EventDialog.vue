@@ -104,6 +104,8 @@ const form = reactive<EventFormState>({
 	allDay: false,
 	start: '',
 	end: '',
+	startInstant: null,
+	endInstant: null,
 	location: '',
 	description: '',
 	categories: '',
@@ -195,6 +197,9 @@ function fillBlank() {
 	form.allDay = false;
 	form.start = `${day}T09:00`;
 	form.end = `${day}T10:00`;
+	// Un alta en blanco no arranca de ningún instante: no hay ocurrencia que conservar.
+	form.startInstant = null;
+	form.endInstant = null;
 	form.location = '';
 	form.description = '';
 	form.categories = '';
@@ -215,9 +220,15 @@ function fillFrom(event: CalendarEvent) {
 	if (event.all_day) {
 		form.start = isoToDatePicker(event.start, true, props.zone);
 		form.end = isoToDatePicker(event.end, true, props.zone);
+		form.startInstant = null;
+		form.endInstant = null;
 	} else {
 		form.start = isoToDateTimePicker(event.start, props.zone);
 		form.end = isoToDateTimePicker(event.end, props.zone);
+		// El instante de origen viaja para no perder la ocurrencia en la hora
+		// repetida de la vuelta del horario de verano (ver `pickerToIcalWithOrigin`).
+		form.startInstant = event.start;
+		form.endInstant = event.end || null;
 	}
 	form.location = '';
 	form.description = '';

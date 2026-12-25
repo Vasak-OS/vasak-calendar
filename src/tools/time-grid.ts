@@ -15,7 +15,7 @@ import { eventSpanOn } from '@/tools/agenda';
 import { splitGlobalId } from '@/tools/event-form';
 import { isoToDateTimePicker, pickerToIcal } from '@/tools/ical-date';
 import type { CalendarEvent } from '@/tools/mes';
-import { civilDe } from '@/tools/zona';
+import { civilDe, claveCivil } from '@/tools/zona';
 
 export const MINUTES_PER_DAY = 24 * 60;
 
@@ -55,12 +55,23 @@ export function eventRangeOn(
 	switch (span.kind) {
 		case 'all-day':
 			return null;
-		case 'range':
+		case 'range': {
 			startMin = minutesOfDay(span.start, zone);
 			endMin = minutesOfDay(span.end, zone);
-			// Termina a las 0:00 del día siguiente: cierra el día, no lo abre.
-			if (endMin <= startMin) endMin = MINUTES_PER_DAY;
+			// El fin no queda después del comienzo en minutos del día por dos motivos
+			// bien distintos, y `minutesOfDay` (al minuto) no los separa: o el evento
+			// termina a las 0:00 del día siguiente —cierra el día—, o sus dos extremos
+			// caen en el mismo minuto —un evento sub-minuto, p. ej. 10:30:15→10:30:45—.
+			// Sólo el primero cruza a otro día; distinguirlos por el día civil del fin
+			// evita que un sub-minuto se tome como un fin a medianoche y ocupe el resto
+			// del día. El sub-minuto queda como un bloque mínimo (lo aplica `minMinutes`).
+			if (endMin <= startMin) {
+				const cruzaDia =
+					claveCivil(civilDe(span.end, zone)) > claveCivil(civilDe(span.start, zone));
+				endMin = cruzaDia ? MINUTES_PER_DAY : startMin;
+			}
 			break;
+		}
 		case 'from':
 			startMin = minutesOfDay(span.start, zone);
 			endMin = MINUTES_PER_DAY;
@@ -204,9 +215,17 @@ export function isDraggableOn(event: CalendarEvent, dayKey: string, zone: string
 	);
 }
 
-/** `AAAA-MM-DDTHH:MM` del minuto `minutes` (puede ser 1440) de un día civil. */
+/**
+ * `AAAA-MM-DDTHH:MM` del minuto `minutes` (puede ser 1440) de un día civil, o
+ * `AAAA-MM-DDTHH:MM:SS` cuando `minutes` no es un minuto redondo —un evento
+ * sub-minuto movido conserva así sus segundos—. Los minutos fraccionarios se
+ * redondean al segundo, que es la resolución de un `DATE-TIME` de iCalendar.
+ */
 function dayAt(dayKey: string, minutes: number): string {
-	return new Date(Date.parse(`${dayKey}T00:00:00Z`) + minutes * 60_000).toISOString().slice(0, 16);
+	const iso = new Date(
+		Date.parse(`${dayKey}T00:00:00Z`) + Math.round(minutes * 60) * 1000
+	).toISOString();
+	return iso.slice(17, 19) === '00' ? iso.slice(0, 16) : iso.slice(0, 19);
 }
 
 /**
