@@ -453,9 +453,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.15.0"
+version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
+checksum = "7739e4728d64ba8d226aaa7b43327ae0f9c96845bd55e846e2611132900b3be4"
 dependencies = [
  "find-msvc-tools",
  "shlex",
@@ -4302,9 +4302,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-i18n-vsk"
-version = "2.3.2"
+version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1bbfb4c83bc930a2930bb91efed3d048d236e9088529e3455630eac3fe86b8bb"
+checksum = "00c5aed8907bf68e10a6cebe92b9ce643fa30bd3c940105896d6eb3f2377a435"
 dependencies = [
  "globwalk",
  "normpath",
@@ -4993,7 +4993,7 @@ dependencies = [
 
 [[package]]
 name = "vasak-calendar"
-version = "0.38.1"
+version = "0.38.2"
 dependencies = [
  "base64 0.23.1",
  "chrono",
