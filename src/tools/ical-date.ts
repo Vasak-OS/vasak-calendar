@@ -26,7 +26,7 @@
  * `PutEvent` del almacén (ver `store.rs`).
  */
 
-import { type Civil, civilDe } from '@/tools/zona';
+import { type Civil, civilDe, desplazamientoDe, instanteDe } from '@/tools/zona';
 
 /** Una fecha lista para el parche de `PutEvent`: el valor y sus parámetros. */
 export interface IcalDate {
@@ -147,6 +147,110 @@ export function isoToDateTimePicker(iso: string, zone: string): string {
 	const wall = `${civilToDate(civil)}T${pad2(civil.hora)}:${pad2(civil.minuto)}`;
 	const segundo = segundoEnZona(instante, zone);
 	return segundo === 0 ? wall : `${wall}:${pad2(segundo)}`;
+}
+
+/** El año, mes, día, hora, minuto, segundo y zona de un `DATE-TIME` iCalendar. */
+interface IcalDateTimeParts {
+	civil: Civil;
+	segundo: number;
+	zone: string;
+}
+
+/**
+ * Parte un `DATE-TIME` iCalendar ya armado (`AAAAMMDDTHHMMSS`, con `Z` opcional)
+ * en su reloj de pared, su segundo y su zona. `null` si no es un `DATE-TIME` —una
+ * fecha de todo el día, `AAAAMMDD`, no lo es—. La zona viaja con el valor: `Z` es
+ * UTC; si no, el `TZID` (un `DATE-TIME` de `dateTimeToIcal` siempre trae una).
+ */
+function parseIcalDateTime(date: IcalDate): IcalDateTimeParts | null {
+	const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/.exec(date.value);
+	if (!match) {
+		return null;
+	}
+	const [, y, mo, d, h, mi, s, utc] = match;
+	const zone = utc ? 'UTC' : date.params.find((p) => p.startsWith('TZID='))?.slice('TZID='.length);
+	if (!zone) {
+		return null;
+	}
+	return {
+		civil: {
+			anio: Number(y),
+			mes: Number(mo),
+			dia: Number(d),
+			hora: Number(h),
+			minuto: Number(mi),
+		},
+		segundo: Number(s),
+		zone,
+	};
+}
+
+/**
+ * El instante en el que cae una fecha-hora de iCalendar ya armada, resolviendo la
+ * zona con `instanteDe`. Devuelve `null` si el valor no es un `DATE-TIME` (una
+ * fecha de todo el día, `AAAAMMDD`, no lo es).
+ *
+ * Sirve para ordenar los extremos de un evento por el instante que **de verdad se
+ * guarda**, no por la cadena del reloj de pared (ver `startsBeforeEnd` en
+ * `event-form.ts`). `instanteDe` llega al minuto, así que el segundo se suma
+ * aparte.
+ *
+ * ── La hora que se repite ────────────────────────────────────────────────────
+ *
+ * Al terminar el horario de verano un reloj de pared es ambiguo: ocurre una vez
+ * con el desplazamiento viejo y otra con el nuevo. `instanteDe` devuelve **una**
+ * de las dos —la que queda del lado en que cae el reloj tomado como UTC, que no
+ * es siempre la primera—, porque el formato ya perdió cuál era. No hay que fiarse
+ * del instante exacto de un reloj ambiguo: para eso está `icalDateTimeAmbiguous`,
+ * que `startsBeforeEnd` usa para no colapsar un rango de esa hora.
+ */
+export function icalDateTimeToInstant(date: IcalDate): Date | null {
+	const parts = parseIcalDateTime(date);
+	if (!parts) {
+		return null;
+	}
+	return new Date(instanteDe(parts.civil, parts.zone).getTime() + parts.segundo * 1000);
+}
+
+/**
+ * Si el reloj de pared de una fecha-hora de iCalendar cae en la hora que se
+ * **repite** al terminar el horario de verano: ese minuto ocurre dos veces en su
+ * zona, una con cada desplazamiento. `false` para un `DATE-TIME` de una hora que
+ * no se repite, para UTC (nunca ambiguo) y para lo que no es un `DATE-TIME`.
+ *
+ * `instanteDe` da una de las dos ocurrencias; la otra cae cuánto se atrasó el
+ * reloj (el desplazamiento de antes de la vuelta menos el de después) más tarde o
+ * más temprano en tiempo real. Si alguno de los dos candidatos lee el mismo reloj
+ * de pared, el minuto se repite. Se mira a ±2 h del instante —toda vuelta real es
+ * de una hora o menos y las transiciones están a meses— para leer el
+ * desplazamiento de cada lado; en un adelanto (el hueco de primavera) el atraso
+ * sale negativo y no hay repetición.
+ */
+export function icalDateTimeAmbiguous(date: IcalDate): boolean {
+	const parts = parseIcalDateTime(date);
+	if (!parts) {
+		return false;
+	}
+	const first = instanteDe(parts.civil, parts.zone);
+	const offBefore = desplazamientoDe(new Date(first.getTime() - 2 * 3_600_000), parts.zone);
+	const offAfter = desplazamientoDe(new Date(first.getTime() + 2 * 3_600_000), parts.zone);
+	const atraso = (offBefore - offAfter) * 60_000;
+	if (atraso <= 0) {
+		return false;
+	}
+	for (const otro of [first.getTime() - atraso, first.getTime() + atraso]) {
+		const c = civilDe(new Date(otro), parts.zone);
+		if (
+			c.anio === parts.civil.anio &&
+			c.mes === parts.civil.mes &&
+			c.dia === parts.civil.dia &&
+			c.hora === parts.civil.hora &&
+			c.minuto === parts.civil.minuto
+		) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /**

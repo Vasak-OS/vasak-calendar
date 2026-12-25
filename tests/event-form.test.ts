@@ -9,6 +9,7 @@ import {
 } from '../src/tools/event-form';
 
 const MADRID = 'Europe/Madrid';
+const NEW_YORK = 'America/New_York';
 
 function form(overrides: Partial<EventFormState> = {}): EventFormState {
 	return {
@@ -265,5 +266,69 @@ describe('buildGoalDone', () => {
 		expect(buildGoalDone({ uid: 'google/abc', calendar: 'google/1' }, true)).toBeNull();
 		expect(buildGoalDone({ uid: 'sin-barra', calendar: 'google/1' }, true)).toBeNull();
 		expect(buildGoalDone({ uid: 'google/42', calendar: 'roto' }, true)).toBeNull();
+	});
+});
+
+describe('rango de un evento al terminar el horario de verano', () => {
+	// El 2026-11-01 en Nueva York la hora 01:00–01:59 ocurre dos veces. El almacén
+	// resuelve por la primera ocurrencia: 01:30 y 01:30:30 caen en el mismo minuto.
+	const REPETIDA = { start: '2026-11-01T01:30', end: '2026-11-01T01:30:30' };
+
+	test('se rechaza al crear un rango que el almacén colapsaría en el mismo instante', () => {
+		expect(buildCreate(form(REPETIDA), NEW_YORK)).toEqual({
+			ok: false,
+			error: 'editor.rangoInvalido',
+		});
+	});
+
+	test('se rechaza al editar un rango que el almacén colapsaría en el mismo instante', () => {
+		expect(buildEdit(form(REPETIDA), NEW_YORK, 'google/42')).toEqual({
+			ok: false,
+			error: 'editor.rangoInvalido',
+		});
+	});
+
+	test('un intervalo real de una hora que abarca la vuelta se acepta', () => {
+		const result = buildCreate(
+			form({ start: '2026-11-01T01:00', end: '2026-11-01T03:00' }),
+			NEW_YORK
+		);
+		expect(result.ok).toBe(true);
+	});
+
+	test('el mismo minuto ambiguo se rechaza aunque el fin venga después por segundos', () => {
+		expect(
+			buildCreate(form({ start: '2026-11-01T01:30:45', end: '2026-11-01T01:30:30' }), NEW_YORK)
+		).toEqual({ ok: false, error: 'editor.rangoInvalido' });
+	});
+
+	test('un intervalo sub-minuto que no es ambiguo se acepta', () => {
+		const result = buildCreate(
+			form({ start: '2026-09-15T10:30:15', end: '2026-09-15T10:30:45' }),
+			MADRID
+		);
+		expect(result.ok).toBe(true);
+	});
+
+	test('un intervalo sub-minuto no ambiguo invertido se rechaza', () => {
+		expect(
+			buildCreate(form({ start: '2026-09-15T10:30:45', end: '2026-09-15T10:30:15' }), MADRID)
+		).toEqual({ ok: false, error: 'editor.rangoInvalido' });
+	});
+
+	test('un intervalo sub-minuto en UTC se acepta', () => {
+		const result = buildCreate(
+			form({ start: '2026-09-15T09:00:10', end: '2026-09-15T09:00:50' }),
+			'UTC'
+		);
+		expect(result.ok).toBe(true);
+	});
+
+	test('un evento común en Nueva York se acepta', () => {
+		const result = buildCreate(
+			form({ start: '2026-09-15T09:00', end: '2026-09-15T10:00' }),
+			NEW_YORK
+		);
+		expect(result.ok).toBe(true);
 	});
 });

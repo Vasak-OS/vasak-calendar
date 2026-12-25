@@ -8,7 +8,12 @@
  * de lugar—, así que se prueba sin montar nada.
  */
 
-import { type IcalDate, pickerToIcal } from '@/tools/ical-date';
+import {
+	type IcalDate,
+	icalDateTimeAmbiguous,
+	icalDateTimeToInstant,
+	pickerToIcal,
+} from '@/tools/ical-date';
 
 /** Lo que el formulario junta de la persona. */
 export interface EventFormState {
@@ -213,16 +218,38 @@ export function buildEdit(state: EventFormState, zone: string, eventUid: string)
 }
 
 /**
- * Si el comienzo es anterior al fin, comparando los valores crudos de iCalendar.
+ * Si el comienzo es anterior al fin.
  *
- * Los dos vienen del mismo formulario y en la misma forma —los dos `DATE` o los
- * dos `DATE-TIME`, misma zona—, así que comparar sus cadenas (`AAAAMMDD…`) los
- * ordena como fechas sin tener que resolver zonas. Un `DATE-TIME` en UTC trae la
- * `Z` al final, que no estorba porque los dos la traen o ninguno.
+ * **Todo el día** (`DATE`): sin hora ni zona, basta ordenar las cadenas
+ * (`AAAAMMDD`). El fin puede ser igual al comienzo —un solo día—, que el almacén
+ * cierra en el día siguiente.
+ *
+ * **Con hora** (`DATE-TIME`): se comparan los **instantes** que de verdad se
+ * guardan (ver `icalDateTimeToInstant`), no las cadenas del reloj de pared, salvo
+ * un caso: la hora que se repite al terminar el horario de verano. Ahí dos relojes
+ * de pared distintos del mismo minuto son ambiguos —el formato no anota cuál de
+ * las dos ocurrencias es—, así que un evento de `01:30` a `01:30:30` que cruza esa
+ * vuelta parece de media hora pero el almacén lo guardaría colapsado en el mismo
+ * minuto, y comparar cadenas lo dejaba pasar. Cuando los dos extremos caen en el
+ * mismo minuto y ese minuto es ambiguo, se rechaza en vez de guardarse corto en
+ * silencio. Un mismo minuto **no** ambiguo sí compara sus segundos (un evento
+ * sub-minuto importado, que el almacén conserva). Si algún extremo no resuelve a
+ * instante —no debería, ya pasó por `pickerToIcal`—, se cae a la comparación de
+ * cadenas para no bloquear por un valor inesperado.
  */
 function startsBeforeEnd(start: IcalDate, end: IcalDate): boolean {
-	// Todo el día de un solo día: el fin puede ser igual al comienzo (el almacén
-	// lo cierra en el día siguiente). Con hora, el fin tiene que ser posterior.
-	const allDay = start.params.includes('VALUE=DATE');
-	return allDay ? start.value <= end.value : start.value < end.value;
+	if (start.params.includes('VALUE=DATE')) {
+		return start.value <= end.value;
+	}
+	const startAt = icalDateTimeToInstant(start);
+	const endAt = icalDateTimeToInstant(end);
+	if (!startAt || !endAt) {
+		return start.value < end.value;
+	}
+	const mismoMinuto =
+		Math.floor(startAt.getTime() / 60_000) === Math.floor(endAt.getTime() / 60_000);
+	if (mismoMinuto && icalDateTimeAmbiguous(start)) {
+		return false;
+	}
+	return startAt.getTime() < endAt.getTime();
 }
