@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
 	allDayToIcal,
 	dateTimeToIcal,
+	icalDateTimeAmbiguous,
 	icalDateTimeToInstant,
 	isoToDatePicker,
 	isoToDateTimePicker,
@@ -222,22 +223,49 @@ describe('los segundos se leen en la zona, no en UTC', () => {
 	});
 });
 
-describe('icalDateTimeToInstant resuelve el instante al minuto', () => {
-	test('las dos ocurrencias del mismo minuto de la hora repetida caen en el mismo instante', () => {
+describe('icalDateTimeToInstant resuelve el instante con sus segundos', () => {
+	test('los segundos se conservan: dos relojes del mismo minuto ya no son el mismo instante', () => {
 		const a = icalDateTimeToInstant({ value: '20261101T013000', params: ['TZID=America/New_York'] });
 		const b = icalDateTimeToInstant({ value: '20261101T013030', params: ['TZID=America/New_York'] });
-		expect(a).not.toBeNull();
-		expect(a?.getTime()).toBe(b?.getTime() as number);
 		// primera ocurrencia: 01:30 EDT = 05:30Z
 		expect(a?.toISOString()).toBe('2026-11-01T05:30:00.000Z');
+		expect(b?.toISOString()).toBe('2026-11-01T05:30:30.000Z');
 	});
 
 	test('un valor en UTC se lee como tal', () => {
 		const d = icalDateTimeToInstant({ value: '20261101T063030Z', params: [] });
-		expect(d?.toISOString()).toBe('2026-11-01T06:30:00.000Z');
+		expect(d?.toISOString()).toBe('2026-11-01T06:30:30.000Z');
 	});
 
 	test('una fecha de todo el día no es un instante', () => {
 		expect(icalDateTimeToInstant({ value: '20261101', params: ['VALUE=DATE'] })).toBeNull();
+	});
+});
+
+describe('icalDateTimeAmbiguous detecta la hora que se repite', () => {
+	test('Nueva York en la vuelta del horario de verano es ambigua', () => {
+		expect(
+			icalDateTimeAmbiguous({ value: '20261101T013000', params: ['TZID=America/New_York'] })
+		).toBe(true);
+	});
+
+	test('Madrid en su vuelta es ambigua', () => {
+		expect(
+			icalDateTimeAmbiguous({ value: '20261025T023000', params: ['TZID=Europe/Madrid'] })
+		).toBe(true);
+	});
+
+	test('un día común no es ambiguo', () => {
+		expect(
+			icalDateTimeAmbiguous({ value: '20260915T103000', params: ['TZID=Europe/Madrid'] })
+		).toBe(false);
+	});
+
+	test('un valor en UTC no es ambiguo', () => {
+		expect(icalDateTimeAmbiguous({ value: '20261101T013000Z', params: [] })).toBe(false);
+	});
+
+	test('una fecha de todo el día no es ambigua', () => {
+		expect(icalDateTimeAmbiguous({ value: '20261101', params: ['VALUE=DATE'] })).toBe(false);
 	});
 });

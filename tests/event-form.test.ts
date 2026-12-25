@@ -296,6 +296,34 @@ describe('rango de un evento al terminar el horario de verano', () => {
 		expect(result.ok).toBe(true);
 	});
 
+	test('el mismo minuto ambiguo se rechaza aunque el fin venga después por segundos', () => {
+		expect(
+			buildCreate(form({ start: '2026-11-01T01:30:45', end: '2026-11-01T01:30:30' }), NEW_YORK)
+		).toEqual({ ok: false, error: 'editor.rangoInvalido' });
+	});
+
+	test('un intervalo sub-minuto que no es ambiguo se acepta', () => {
+		const result = buildCreate(
+			form({ start: '2026-09-15T10:30:15', end: '2026-09-15T10:30:45' }),
+			MADRID
+		);
+		expect(result.ok).toBe(true);
+	});
+
+	test('un intervalo sub-minuto no ambiguo invertido se rechaza', () => {
+		expect(
+			buildCreate(form({ start: '2026-09-15T10:30:45', end: '2026-09-15T10:30:15' }), MADRID)
+		).toEqual({ ok: false, error: 'editor.rangoInvalido' });
+	});
+
+	test('un intervalo sub-minuto en UTC se acepta', () => {
+		const result = buildCreate(
+			form({ start: '2026-09-15T09:00:10', end: '2026-09-15T09:00:50' }),
+			'UTC'
+		);
+		expect(result.ok).toBe(true);
+	});
+
 	test('un evento común en Nueva York se acepta', () => {
 		const result = buildCreate(
 			form({ start: '2026-09-15T09:00', end: '2026-09-15T10:00' }),
