@@ -368,6 +368,21 @@ describe('rango de un evento al terminar el horario de verano', () => {
 		expect(result).toEqual({ ok: false, error: 'editor.rangoInvalido' });
 	});
 
+	test('un par mezclado con los extremos en minutos distintos de la hora repetida se rechaza', () => {
+		// Madrid, vuelta 2026-10-25: la hora 02:00-03:00 ocurre dos veces. El comienzo
+		// es la segunda 02:30 (CET) y el fin 02:45 es un reloj ambiguo sin origen.
+		const result = buildCreate(
+			form({
+				start: isoToDateTimePicker('2026-10-25T01:30:00Z', MADRID),
+				end: '2026-10-25T02:45',
+				startInstant: '2026-10-25T01:30:00Z',
+				endInstant: null,
+			}),
+			MADRID
+		);
+		expect(result).toEqual({ ok: false, error: 'editor.rangoInvalido' });
+	});
+
 	test('el mismo comienzo con un fin real conservado en otro minuto se acepta', () => {
 		const result = buildCreate(
 			form({
