@@ -4,9 +4,11 @@ import {
 	dateTimeToIcal,
 	icalDateTimeAmbiguous,
 	icalDateTimeToInstant,
+	instantToIcalUtc,
 	isoToDatePicker,
 	isoToDateTimePicker,
 	pickerToIcal,
+	pickerToIcalWithOrigin,
 } from '../src/tools/ical-date';
 import { type ImportedEvent, importToFormState } from '../src/tools/ics-import';
 
@@ -267,5 +269,67 @@ describe('icalDateTimeAmbiguous detecta la hora que se repite', () => {
 
 	test('una fecha de todo el día no es ambigua', () => {
 		expect(icalDateTimeAmbiguous({ value: '20261101', params: ['VALUE=DATE'] })).toBe(false);
+	});
+});
+
+describe('instantToIcalUtc', () => {
+	test('escribe el instante exacto en UTC con la Z', () => {
+		expect(instantToIcalUtc('2026-11-01T06:30:30Z')).toEqual({
+			value: '20261101T063030Z',
+			params: [],
+		});
+	});
+
+	test('un instante con desplazamiento se pasa a UTC', () => {
+		expect(instantToIcalUtc('2026-11-01T01:30:00-05:00')).toEqual({
+			value: '20261101T063000Z',
+			params: [],
+		});
+	});
+
+	test('una fecha inválida da null', () => {
+		expect(instantToIcalUtc('no es una fecha')).toBeNull();
+		expect(instantToIcalUtc('')).toBeNull();
+	});
+});
+
+describe('pickerToIcalWithOrigin', () => {
+	const NY = 'America/New_York';
+
+	test('en la hora ambigua con un origen que calza emite el instante exacto en UTC', () => {
+		expect(pickerToIcalWithOrigin('2026-11-01T01:30', NY, false, '2026-11-01T05:30:00Z')).toEqual({
+			value: '20261101T053000Z',
+			params: [],
+		});
+		// La segunda ocurrencia (EST) también se conserva, no colapsa a la primera.
+		expect(pickerToIcalWithOrigin('2026-11-01T01:30', NY, false, '2026-11-01T06:30:00Z')).toEqual({
+			value: '20261101T063000Z',
+			params: [],
+		});
+	});
+
+	test('un campo reescrito que ya no calza con el origen cae al reloj de pared', () => {
+		const value = '2026-11-01T01:45';
+		expect(pickerToIcalWithOrigin(value, NY, false, '2026-11-01T05:30:00Z')).toEqual(
+			pickerToIcal(value, NY, false)
+		);
+	});
+
+	test('sin origen devuelve lo mismo que pickerToIcal', () => {
+		const value = '2026-11-01T01:30';
+		expect(pickerToIcalWithOrigin(value, NY, false, null)).toEqual(pickerToIcal(value, NY, false));
+	});
+
+	test('una hora no ambigua devuelve lo mismo que pickerToIcal aunque haya origen', () => {
+		const value = '2026-11-01T09:00';
+		expect(pickerToIcalWithOrigin(value, NY, false, '2026-11-01T14:00:00Z')).toEqual(
+			pickerToIcal(value, NY, false)
+		);
+	});
+
+	test('todo el día devuelve lo mismo que pickerToIcal', () => {
+		expect(pickerToIcalWithOrigin('2026-11-01', NY, true, '2026-11-01T05:30:00Z')).toEqual(
+			pickerToIcal('2026-11-01', NY, true)
+		);
 	});
 });

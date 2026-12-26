@@ -66,6 +66,34 @@ describe('importToFormState', () => {
 		expect(diaCompleto.end).toBe('2026-09-15');
 	});
 
+	test('un evento con hora guarda los instantes exactos como origen de la ocurrencia', () => {
+		const ev = imported({
+			start: '2026-11-01T05:30:00Z',
+			end: '2026-11-01T06:30:30Z',
+			zone: 'America/New_York',
+		});
+		const form = importToFormState(ev, 'America/New_York', 'google/1');
+		expect(form.startInstant).toBe(ev.start);
+		expect(form.endInstant).toBe(ev.end);
+	});
+
+	test('sin fin el origen del fin es el del comienzo', () => {
+		const ev = imported({ end: '' });
+		const form = importToFormState(ev, 'UTC', 'google/1');
+		expect(form.startInstant).toBe(ev.start);
+		expect(form.endInstant).toBe(ev.start);
+	});
+
+	test('un evento de todo el día no lleva instantes de origen', () => {
+		const form = importToFormState(
+			imported({ all_day: true, start: '2026-09-15T00:00:00+00:00', end: '2026-09-16T00:00:00+00:00' }),
+			'UTC',
+			'google/1'
+		);
+		expect(form.startInstant).toBeNull();
+		expect(form.endInstant).toBeNull();
+	});
+
 	test('lugar y descripción pasan tal cual y no se inventan categorías', () => {
 		const form = importToFormState(imported(), 'UTC', 'google/1');
 		expect(form.location).toBe('Sala 2');

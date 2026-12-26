@@ -7,6 +7,7 @@ import {
 	parseCategories,
 	splitGlobalId,
 } from '../src/tools/event-form';
+import { isoToDateTimePicker } from '../src/tools/ical-date';
 
 const MADRID = 'Europe/Madrid';
 const NEW_YORK = 'America/New_York';
@@ -314,6 +315,85 @@ describe('rango de un evento al terminar el horario de verano', () => {
 		expect(
 			buildCreate(form({ start: '2026-09-15T10:30:45', end: '2026-09-15T10:30:15' }), MADRID)
 		).toEqual({ ok: false, error: 'editor.rangoInvalido' });
+	});
+
+	test('con el origen del import se guarda la duración real en UTC en la hora repetida', () => {
+		const origen = {
+			...REPETIDA,
+			startInstant: '2026-11-01T05:30:00Z',
+			endInstant: '2026-11-01T06:30:30Z',
+		};
+		const result = buildCreate(form(origen), NEW_YORK);
+		expect(result.ok).toBe(true);
+		if (result.ok) {
+			expect(result.patch.start).toEqual({ value: '20261101T053000Z', params: [] });
+			expect(result.patch.end).toEqual({ value: '20261101T063030Z', params: [] });
+		}
+	});
+
+	test('editar sin tocar las fechas conserva la ocurrencia exacta en la hora repetida', () => {
+		const result = buildEdit(
+			form({
+				...REPETIDA,
+				startInstant: '2026-11-01T05:30:00Z',
+				endInstant: '2026-11-01T06:30:30Z',
+			}),
+			NEW_YORK,
+			'google/42'
+		);
+		expect(result.ok).toBe(true);
+		if (result.ok) {
+			expect(result.patch.start).toEqual({ value: '20261101T053000Z', params: [] });
+			expect(result.patch.end).toEqual({ value: '20261101T063030Z', params: [] });
+		}
+	});
+
+	test('sin origen la hora repetida se sigue rechazando', () => {
+		expect(buildCreate(form({ ...REPETIDA, startInstant: null, endInstant: null }), NEW_YORK)).toEqual({
+			ok: false,
+			error: 'editor.rangoInvalido',
+		});
+	});
+
+	test('un par mezclado con el comienzo conservado y el fin ambiguo reescrito se rechaza', () => {
+		const result = buildCreate(
+			form({
+				start: isoToDateTimePicker('2026-11-01T05:30:00Z', NEW_YORK),
+				end: '2026-11-01T01:30:30',
+				startInstant: '2026-11-01T05:30:00Z',
+				endInstant: null,
+			}),
+			NEW_YORK
+		);
+		expect(result).toEqual({ ok: false, error: 'editor.rangoInvalido' });
+	});
+
+	test('un par mezclado con los extremos en minutos distintos de la hora repetida se rechaza', () => {
+		// Madrid, vuelta 2026-10-25: la hora 02:00-03:00 ocurre dos veces. El comienzo
+		// es la segunda 02:30 (CET) y el fin 02:45 es un reloj ambiguo sin origen.
+		const result = buildCreate(
+			form({
+				start: isoToDateTimePicker('2026-10-25T01:30:00Z', MADRID),
+				end: '2026-10-25T02:45',
+				startInstant: '2026-10-25T01:30:00Z',
+				endInstant: null,
+			}),
+			MADRID
+		);
+		expect(result).toEqual({ ok: false, error: 'editor.rangoInvalido' });
+	});
+
+	test('el mismo comienzo con un fin real conservado en otro minuto se acepta', () => {
+		const result = buildCreate(
+			form({
+				start: isoToDateTimePicker('2026-11-01T05:30:00Z', NEW_YORK),
+				end: isoToDateTimePicker('2026-11-01T06:30:30Z', NEW_YORK),
+				startInstant: '2026-11-01T05:30:00Z',
+				endInstant: '2026-11-01T06:30:30Z',
+			}),
+			NEW_YORK
+		);
+		expect(result.ok).toBe(true);
 	});
 
 	test('un intervalo sub-minuto en UTC se acepta', () => {

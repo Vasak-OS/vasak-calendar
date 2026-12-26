@@ -15,7 +15,7 @@ import { eventSpanOn } from '@/tools/agenda';
 import { splitGlobalId } from '@/tools/event-form';
 import { isoToDateTimePicker, pickerToIcal } from '@/tools/ical-date';
 import type { CalendarEvent } from '@/tools/mes';
-import { civilDe } from '@/tools/zona';
+import { civilDe, claveCivil } from '@/tools/zona';
 
 export const MINUTES_PER_DAY = 24 * 60;
 
@@ -55,12 +55,27 @@ export function eventRangeOn(
 	switch (span.kind) {
 		case 'all-day':
 			return null;
-		case 'range':
+		case 'range': {
 			startMin = minutesOfDay(span.start, zone);
 			endMin = minutesOfDay(span.end, zone);
-			// Termina a las 0:00 del día siguiente: cierra el día, no lo abre.
-			if (endMin <= startMin) endMin = MINUTES_PER_DAY;
+			// El fin no queda después del comienzo en minutos del día por dos motivos
+			// bien distintos, y `minutesOfDay` (al minuto) no los separa: o el evento
+			// termina a las 0:00 del día siguiente —cierra el día—, o el reloj de pared
+			// del fin no avanza del comienzo —dos extremos en el mismo minuto, un evento
+			// sub-minuto (10:30:15→10:30:45); o la hora que se repite al terminar el
+			// horario de verano, donde el minuto de pared retrocede aunque pase tiempo
+			// real—. Sólo el primero cruza a otro día (por el día civil del fin): ahí
+			// cierra el día. En el mismo día se mide con el tiempo real transcurrido —no
+			// con el reloj de pared, que no avanza— para no tomar el caso por un fin a
+			// medianoche ni aplastarlo; el mínimo lo pone después `minMinutes`.
+			if (endMin <= startMin) {
+				const cruzaDia =
+					claveCivil(civilDe(span.end, zone)) > claveCivil(civilDe(span.start, zone));
+				const transcurrido = (span.end.getTime() - span.start.getTime()) / 60_000;
+				endMin = cruzaDia ? MINUTES_PER_DAY : startMin + transcurrido;
+			}
 			break;
+		}
 		case 'from':
 			startMin = minutesOfDay(span.start, zone);
 			endMin = MINUTES_PER_DAY;
@@ -204,9 +219,17 @@ export function isDraggableOn(event: CalendarEvent, dayKey: string, zone: string
 	);
 }
 
-/** `AAAA-MM-DDTHH:MM` del minuto `minutes` (puede ser 1440) de un día civil. */
+/**
+ * `AAAA-MM-DDTHH:MM` del minuto `minutes` (puede ser 1440) de un día civil, o
+ * `AAAA-MM-DDTHH:MM:SS` cuando `minutes` no es un minuto redondo —un evento
+ * sub-minuto movido conserva así sus segundos—. Los minutos fraccionarios se
+ * redondean al segundo, que es la resolución de un `DATE-TIME` de iCalendar.
+ */
 function dayAt(dayKey: string, minutes: number): string {
-	return new Date(Date.parse(`${dayKey}T00:00:00Z`) + minutes * 60_000).toISOString().slice(0, 16);
+	const iso = new Date(
+		Date.parse(`${dayKey}T00:00:00Z`) + Math.round(minutes * 60) * 1000
+	).toISOString();
+	return iso.slice(17, 19) === '00' ? iso.slice(0, 16) : iso.slice(0, 19);
 }
 
 /**
