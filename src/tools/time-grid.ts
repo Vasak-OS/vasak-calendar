@@ -60,15 +60,19 @@ export function eventRangeOn(
 			endMin = minutesOfDay(span.end, zone);
 			// El fin no queda después del comienzo en minutos del día por dos motivos
 			// bien distintos, y `minutesOfDay` (al minuto) no los separa: o el evento
-			// termina a las 0:00 del día siguiente —cierra el día—, o sus dos extremos
-			// caen en el mismo minuto —un evento sub-minuto, p. ej. 10:30:15→10:30:45—.
-			// Sólo el primero cruza a otro día; distinguirlos por el día civil del fin
-			// evita que un sub-minuto se tome como un fin a medianoche y ocupe el resto
-			// del día. El sub-minuto queda como un bloque mínimo (lo aplica `minMinutes`).
+			// termina a las 0:00 del día siguiente —cierra el día—, o el reloj de pared
+			// del fin no avanza del comienzo —dos extremos en el mismo minuto, un evento
+			// sub-minuto (10:30:15→10:30:45); o la hora que se repite al terminar el
+			// horario de verano, donde el minuto de pared retrocede aunque pase tiempo
+			// real—. Sólo el primero cruza a otro día (por el día civil del fin): ahí
+			// cierra el día. En el mismo día se mide con el tiempo real transcurrido —no
+			// con el reloj de pared, que no avanza— para no tomar el caso por un fin a
+			// medianoche ni aplastarlo; el mínimo lo pone después `minMinutes`.
 			if (endMin <= startMin) {
 				const cruzaDia =
 					claveCivil(civilDe(span.end, zone)) > claveCivil(civilDe(span.start, zone));
-				endMin = cruzaDia ? MINUTES_PER_DAY : startMin;
+				const transcurrido = (span.end.getTime() - span.start.getTime()) / 60_000;
+				endMin = cruzaDia ? MINUTES_PER_DAY : startMin + transcurrido;
 			}
 			break;
 		}

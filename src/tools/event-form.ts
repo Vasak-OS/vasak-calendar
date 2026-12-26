@@ -243,9 +243,12 @@ export function buildEdit(state: EventFormState, zone: string, eventUid: string)
  * las dos ocurrencias es—, así que un evento de `01:30` a `01:30:30` que cruza esa
  * vuelta parece de media hora pero el almacén lo guardaría colapsado en el mismo
  * minuto, y comparar cadenas lo dejaba pasar. Cuando los dos extremos caen en el
- * mismo minuto y ese minuto es ambiguo, se rechaza en vez de guardarse corto en
- * silencio. Un mismo minuto **no** ambiguo sí compara sus segundos (un evento
- * sub-minuto importado, que el almacén conserva). Si algún extremo no resuelve a
+ * mismo minuto y **alguno** de los dos es ambiguo, se rechaza en vez de guardarse
+ * corto en silencio: alcanza con uno porque un extremo puede llegar como instante
+ * exacto en UTC (su ocurrencia conservada, ver `pickerToIcalWithOrigin`) y el otro
+ * como reloj de pared ambiguo que la persona reescribió, y ese par mezclado el
+ * almacén lo colapsaría igual. Un mismo minuto **no** ambiguo sí compara sus
+ * segundos (un evento sub-minuto importado, que el almacén conserva). Si algún extremo no resuelve a
  * instante —no debería, ya pasó por `pickerToIcal`—, se cae a la comparación de
  * cadenas para no bloquear por un valor inesperado.
  */
@@ -260,7 +263,7 @@ function startsBeforeEnd(start: IcalDate, end: IcalDate): boolean {
 	}
 	const mismoMinuto =
 		Math.floor(startAt.getTime() / 60_000) === Math.floor(endAt.getTime() / 60_000);
-	if (mismoMinuto && icalDateTimeAmbiguous(start)) {
+	if (mismoMinuto && (icalDateTimeAmbiguous(start) || icalDateTimeAmbiguous(end))) {
 		return false;
 	}
 	return startAt.getTime() < endAt.getTime();
