@@ -9,6 +9,7 @@ import { mount } from '@vue/test-utils';
 import TimeGridView from '@/components/calendar/TimeGridView.vue';
 import { eventsByDay } from '@/tools/mes';
 import { pickerToIcal } from '@/tools/ical-date';
+import { eventSpanOn } from '@/tools/agenda';
 import { viewDays } from '@/tools/views';
 import {
 	allDayOf,
@@ -95,6 +96,31 @@ describe('el tramo de un evento en el día', () => {
 	test('el que termina a las 0:00 del día siguiente sigue cerrando el día', () => {
 		const e = event({ start: '2026-03-10T22:00:00Z', end: '2026-03-11T00:00:00Z' });
 		expect(eventRangeOn(e, '2026-03-10', 'UTC', 30)).toEqual({ startMin: 1320, endMin: 1440 });
+	});
+
+	test('en la hora repetida de DST el bloque mide el tiempo real, no el reloj de pared', () => {
+		// 01:45 EDT -> 01:15 EST: el reloj retrocede pero pasaron 30 minutos reales.
+		const e = event({
+			start: '2026-11-01T05:45:00Z',
+			end: '2026-11-01T06:15:00Z',
+			recurring: false,
+		});
+		const r = eventRangeOn(e, '2026-11-01', 'America/New_York', 15);
+		expect(r).toEqual({ startMin: 105, endMin: 135 });
+		expect((r?.endMin ?? 0) - (r?.startMin ?? 0)).toBe(30);
+	});
+
+	test('un fin a las 0:00:30 no es medianoche: el bloque no llega al fin del día', () => {
+		const e = event({ start: '2026-03-10T00:00:00Z', end: '2026-03-10T00:00:30Z' });
+		expect(eventSpanOn(e, '2026-03-10', 'UTC').kind).toBe('range');
+		const r = eventRangeOn(e, '2026-03-10', 'UTC', 30);
+		expect(r?.endMin).toBeLessThan(1440);
+	});
+
+	test('el fin a medianoche real sigue siendo un rango que cierra el día', () => {
+		const e = event({ start: '2026-03-10T22:00:00Z', end: '2026-03-11T00:00:00Z' });
+		expect(eventSpanOn(e, '2026-03-10', 'UTC').kind).toBe('range');
+		expect(eventRangeOn(e, '2026-03-10', 'UTC', 30)?.endMin).toBe(1440);
 	});
 
 	test('uno a las 23:59 no se sale del día', () => {

@@ -7,6 +7,7 @@ import {
 	parseCategories,
 	splitGlobalId,
 } from '../src/tools/event-form';
+import { isoToDateTimePicker } from '../src/tools/ical-date';
 
 const MADRID = 'Europe/Madrid';
 const NEW_YORK = 'America/New_York';
@@ -352,6 +353,32 @@ describe('rango de un evento al terminar el horario de verano', () => {
 			ok: false,
 			error: 'editor.rangoInvalido',
 		});
+	});
+
+	test('un par mezclado con el comienzo conservado y el fin ambiguo reescrito se rechaza', () => {
+		const result = buildCreate(
+			form({
+				start: isoToDateTimePicker('2026-11-01T05:30:00Z', NEW_YORK),
+				end: '2026-11-01T01:30:30',
+				startInstant: '2026-11-01T05:30:00Z',
+				endInstant: null,
+			}),
+			NEW_YORK
+		);
+		expect(result).toEqual({ ok: false, error: 'editor.rangoInvalido' });
+	});
+
+	test('el mismo comienzo con un fin real conservado en otro minuto se acepta', () => {
+		const result = buildCreate(
+			form({
+				start: isoToDateTimePicker('2026-11-01T05:30:00Z', NEW_YORK),
+				end: isoToDateTimePicker('2026-11-01T06:30:30Z', NEW_YORK),
+				startInstant: '2026-11-01T05:30:00Z',
+				endInstant: '2026-11-01T06:30:30Z',
+			}),
+			NEW_YORK
+		);
+		expect(result.ok).toBe(true);
 	});
 
 	test('un intervalo sub-minuto en UTC se acepta', () => {
