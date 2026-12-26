@@ -156,6 +156,9 @@ function buildPatch(
 	if (!start || !end) {
 		return { ok: false, error: 'editor.fechaInvalida' };
 	}
+	if (mixedAmbiguousFrame(start, end, zone, state.allDay)) {
+		return { ok: false, error: 'editor.rangoInvalido' };
+	}
 	if (!startsBeforeEnd(start, end)) {
 		return { ok: false, error: 'editor.rangoInvalido' };
 	}
@@ -230,6 +233,38 @@ export function buildEdit(state: EventFormState, zone: string, eventUid: string)
 }
 
 /**
+ * Si los dos extremos de un rango con hora van en **marcos distintos** cuando la
+ * hora es ambigua: uno fijado a su instante exacto en UTC (su ocurrencia
+ * conservada, un valor terminado en `Z`, ver `pickerToIcalWithOrigin`) y el otro
+ * como reloj de pared ambiguo —el que la persona reescribió— que el almacén
+ * resuelve por la primera ocurrencia (RFC 5545).
+ *
+ * Ese par es peligroso aunque los dos extremos no caigan en el mismo minuto: el
+ * instante fijado puede ser la segunda ocurrencia y el reloj suelto resolverse a la
+ * primera, del otro lado, y el almacén guardaría el rango dado vuelta —un fin antes
+ * del comienzo— mientras el formulario lo vio en orden (p. ej. en Madrid, un
+ * comienzo conservado en la segunda `02:30` y un fin reescrito a `02:45`). No se
+ * adivina cuál ocurrencia quiso: se rechaza, como todo rango de la hora repetida
+ * que no se puede guardar sin suponer. En UTC nada es ambiguo y todo el día no
+ * lleva hora, así que no aplica.
+ */
+function mixedAmbiguousFrame(
+	start: IcalDate,
+	end: IcalDate,
+	zone: string,
+	allDay: boolean
+): boolean {
+	if (allDay || zone === 'UTC') {
+		return false;
+	}
+	const startPinned = start.value.endsWith('Z');
+	const endPinned = end.value.endsWith('Z');
+	const startLoose = !startPinned && icalDateTimeAmbiguous(start);
+	const endLoose = !endPinned && icalDateTimeAmbiguous(end);
+	return (startPinned && endLoose) || (endPinned && startLoose);
+}
+
+/**
  * Si el comienzo es anterior al fin.
  *
  * **Todo el día** (`DATE`): sin hora ni zona, basta ordenar las cadenas
@@ -243,12 +278,11 @@ export function buildEdit(state: EventFormState, zone: string, eventUid: string)
  * las dos ocurrencias es—, así que un evento de `01:30` a `01:30:30` que cruza esa
  * vuelta parece de media hora pero el almacén lo guardaría colapsado en el mismo
  * minuto, y comparar cadenas lo dejaba pasar. Cuando los dos extremos caen en el
- * mismo minuto y **alguno** de los dos es ambiguo, se rechaza en vez de guardarse
- * corto en silencio: alcanza con uno porque un extremo puede llegar como instante
- * exacto en UTC (su ocurrencia conservada, ver `pickerToIcalWithOrigin`) y el otro
- * como reloj de pared ambiguo que la persona reescribió, y ese par mezclado el
- * almacén lo colapsaría igual. Un mismo minuto **no** ambiguo sí compara sus
- * segundos (un evento sub-minuto importado, que el almacén conserva). Si algún extremo no resuelve a
+ * mismo minuto y ese minuto es ambiguo, se rechaza en vez de guardarse corto en
+ * silencio. Un mismo minuto **no** ambiguo sí compara sus segundos (un evento
+ * sub-minuto importado, que el almacén conserva). El par mezclado —un extremo
+ * fijado a su instante exacto y el otro un reloj de pared ambiguo— lo ataja antes
+ * `mixedAmbiguousFrame`, así que acá no hace falta mirar el fin. Si algún extremo no resuelve a
  * instante —no debería, ya pasó por `pickerToIcal`—, se cae a la comparación de
  * cadenas para no bloquear por un valor inesperado.
  */
@@ -263,7 +297,7 @@ function startsBeforeEnd(start: IcalDate, end: IcalDate): boolean {
 	}
 	const mismoMinuto =
 		Math.floor(startAt.getTime() / 60_000) === Math.floor(endAt.getTime() / 60_000);
-	if (mismoMinuto && (icalDateTimeAmbiguous(start) || icalDateTimeAmbiguous(end))) {
+	if (mismoMinuto && icalDateTimeAmbiguous(start)) {
 		return false;
 	}
 	return startAt.getTime() < endAt.getTime();
