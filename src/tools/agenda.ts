@@ -108,9 +108,15 @@ export function eventSpanOn(event: CalendarEvent, dayKey: string, zone: string):
 	}
 
 	// La medianoche exacta es el corte y no un día más, con el mismo criterio
-	// que `eventsByDay`: algo que termina a las 0:00 del 16 no ocupa el 16.
+	// que `eventsByDay`: algo que termina a las 0:00 del 16 no ocupa el 16. Tiene
+	// que ser la medianoche **exacta**: `civilDe` llega al minuto, así que un fin a
+	// las 0:00:30 —un evento sub-minuto movido conserva sus segundos (ver
+	// `time-grid.ts::dayAt`)— marcaría 0:00 y se tomaría por medianoche, dejando el
+	// bloque abierto hasta el final del día. Se exige además que el instante caiga
+	// en un minuto redondo (toda zona moderna corre un desplazamiento de minutos
+	// enteros, así que la medianoche de pared cae en un minuto redondo de UTC).
 	const endCivil = civilDe(end, zone);
-	const atMidnight = endCivil.hora === 0 && endCivil.minuto === 0;
+	const atMidnight = endCivil.hora === 0 && endCivil.minuto === 0 && end.getTime() % 60_000 === 0;
 	const lastKey = claveCivil(
 		atMidnight ? civilDe(new Date(end.getTime() - 60000), zone) : endCivil
 	);

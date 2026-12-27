@@ -104,6 +104,8 @@ const form = reactive<EventFormState>({
 	allDay: false,
 	start: '',
 	end: '',
+	startInstant: null,
+	endInstant: null,
 	location: '',
 	description: '',
 	categories: '',
@@ -195,6 +197,9 @@ function fillBlank() {
 	form.allDay = false;
 	form.start = `${day}T09:00`;
 	form.end = `${day}T10:00`;
+	// Un alta en blanco no arranca de ningún instante: no hay ocurrencia que conservar.
+	form.startInstant = null;
+	form.endInstant = null;
 	form.location = '';
 	form.description = '';
 	form.categories = '';
@@ -215,9 +220,20 @@ function fillFrom(event: CalendarEvent) {
 	if (event.all_day) {
 		form.start = isoToDatePicker(event.start, true, props.zone);
 		form.end = isoToDatePicker(event.end, true, props.zone);
+		form.startInstant = null;
+		form.endInstant = null;
 	} else {
 		form.start = isoToDateTimePicker(event.start, props.zone);
 		form.end = isoToDateTimePicker(event.end, props.zone);
+		// El instante de origen viaja para no perder la ocurrencia en la hora
+		// repetida de la vuelta del horario de verano (ver `pickerToIcalWithOrigin`).
+		// Sólo en un evento de una sola vez: en una instancia de una serie, emitir el
+		// instante exacto en UTC reanclaría la regla —el almacén reemplaza el DTSTART
+		// del maestro y la serie entera se correría de hora—, así que una serie sigue
+		// por el reloj de pared de siempre.
+		const single = !event.recurring;
+		form.startInstant = single ? event.start : null;
+		form.endInstant = single ? event.end || null : null;
 	}
 	form.location = '';
 	form.description = '';

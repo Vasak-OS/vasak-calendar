@@ -100,6 +100,60 @@ export function pickerToIcal(value: string, zone: string, allDay: boolean): Ical
 }
 
 /**
+ * El instante exacto como `DATE-TIME` de iCalendar en UTC (`AAAAMMDDTHHMMSSZ`).
+ *
+ * A diferencia de `dateTimeToIcal`, que escribe el reloj de pared con su `TZID`,
+ * esto fija el instante sin ambigüedad. Se usa para la hora que se repite al
+ * terminar el horario de verano, donde el reloj de pared no alcanza para decir
+ * cuál de las dos ocurrencias es (ver `pickerToIcalWithOrigin`). `null` si el
+ * instante no es una fecha válida.
+ */
+export function instantToIcalUtc(iso: string): IcalDate | null {
+	const d = new Date(iso);
+	if (Number.isNaN(d.getTime())) {
+		return null;
+	}
+	const stamp =
+		`${pad4(d.getUTCFullYear())}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}` +
+		`T${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}${pad2(d.getUTCSeconds())}`;
+	return { value: `${stamp}Z`, params: [] };
+}
+
+/**
+ * Como `pickerToIcal`, pero conserva la **ocurrencia** cuando la hora es ambigua.
+ *
+ * Un `<input type="datetime-local">` lleva el reloj de pared, y en la hora que se
+ * repite al terminar el horario de verano ese reloj ocurre dos veces: el campo no
+ * anota cuál. Si el formulario arrancó de un instante (`origin`: el que trae el
+ * `.ics` importado o el evento que se edita) y la persona **no** cambió el campo
+ * —el valor sigue siendo el que ese instante dibuja—, se emite el instante exacto
+ * en UTC (`Z`) en vez del reloj con `TZID`, que el almacén resolvería por la
+ * primera ocurrencia y colapsaría la duración de un evento que cruza la vuelta.
+ *
+ * Sólo entra en juego con la hora ambigua y con un origen que todavía calza: en
+ * cualquier otro caso —todo el día, sin origen, hora no ambigua, o un campo que la
+ * persona reescribió— devuelve exactamente lo mismo que `pickerToIcal`, así que el
+ * camino de siempre no cambia.
+ */
+export function pickerToIcalWithOrigin(
+	value: string,
+	zone: string,
+	allDay: boolean,
+	origin: string | null
+): IcalDate | null {
+	const ical = pickerToIcal(value, zone, allDay);
+	if (!ical || allDay || !origin || !icalDateTimeAmbiguous(ical)) {
+		return ical;
+	}
+	// La persona reescribió el campo: el reloj ya no es el que dibuja el origen, así
+	// que el origen dejó de valer y se cae al reloj de pared.
+	if (isoToDateTimePicker(origin, zone) !== value) {
+		return ical;
+	}
+	return instantToIcalUtc(origin) ?? ical;
+}
+
+/**
  * El valor con el que abrir un `<input type="date">` a partir de un instante,
  * leído en la zona de la agenda: `AAAA-MM-DD`.
  *
